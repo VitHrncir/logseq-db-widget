@@ -78,6 +78,7 @@ Sync state words used below: `open` means connected; `closed` means a sync clien
 - **TODO:** tag filter; your own statuses and priorities appear in the menus within one refresh; deleting a task.
 - **Pages:** pinned pages; a page that doesn't exist yet; clicking `[[links]]`.
 - **Sync marker:** with Logseq Desktop open and a synced graph, add a block: "Saving…", then "Synced to the cloud". Disconnect the network and add another: "Saved locally, not synced" (hover says offline), then "Synced" again after reconnecting (click to check sooner). With Logseq closed and background sync off: "Saved locally, not synced", with the reason on hover. A local-only graph: "this graph doesn't sync".
+- **Dates:** in System Settings, Region & Language, set the language to American English and the date format (Time) to another region, such as Czech or German. With "Due dates" on "Like the system", a task's due date should use that region's format (`20.11.26`), not `11/20/26`. Try each fixed format and a custom pattern such as `ddd d MMMM yyyy`; the settings page should preview the custom pattern as you type.
 - **Safety:** a note with an image link must not load the image; a `file://` link must be blocked with a message.
 - **Updating Logseq:** replace the AppImage; the next start should unpack the new version and delete the old copy in `~/.cache/logseq-db-widget`.
 

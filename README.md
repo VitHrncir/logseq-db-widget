@@ -91,6 +91,10 @@ To try it without adding it anywhere: `plasmoidviewer -a io.github.logseqdbwidge
 - **Refresh every:** how often the widget reloads in the background. It also reloads after every change it makes and when you reopen the popup.
 - **Logseq Sync:** keep syncing while Logseq Desktop is closed (off by default; see "Logseq Sync graphs" and "Security").
 - **TODO list:** whether completed and canceled tasks show by default.
+- **Due dates:** how due and scheduled dates are shown.
+  - **Like the system** (the default) follows the date format in System Settings, Region & Language. That setting can differ from the language, for example English text with Czech dates; the widget reads it directly, so a change applies the next time the widget starts, without logging out.
+  - Or a fixed format: `2026-11-18` (ISO), `18.11.2026`, `18/11/2026` or `11/18/2026`.
+  - Or **Custom pattern**, a Qt date pattern such as `d. M. yyyy` or `ddd d MMMM`: `d`/`dd` day, `M`/`MM` month number, `MMM`/`MMMM` month name, `yy`/`yyyy` year, `ddd`/`dddd` weekday. Month and weekday names follow the system's date language.
 
 **Pages**
 
@@ -278,6 +282,7 @@ package/                       the Plasma package
   contents/code/logseq_widget/     the helper's code, one module per job:
     errors, paths, log             the error type, the private cache folder, the log
     processes                      your running processes (is Logseq Desktop open?)
+    region                         the system's date format (Region & Language)
     cli                            running one CLI command safely
     appimage, locate               unpacking the AppImage; choosing which CLI to run
     entities, journal              Logseq's data shapes; journal dates and titles
