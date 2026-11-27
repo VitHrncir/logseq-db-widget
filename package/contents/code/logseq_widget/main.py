@@ -5,6 +5,7 @@ import os
 import sys
 
 from .errors import HelperError
+from .region import time_locale
 from .log import log, set_operation
 from .cli import Cli
 from .locate import find_cli
@@ -39,7 +40,8 @@ OPS = {
 
 def op_ping(req):
     """Answers without touching Logseq: proves Plasma can run the helper."""
-    return {"python": sys.version.split()[0], "helper": os.path.abspath(sys.argv[0])}
+    return {"python": sys.version.split()[0], "helper": os.path.abspath(sys.argv[0]),
+            "timeLocale": time_locale()}
 
 
 def main(argv):

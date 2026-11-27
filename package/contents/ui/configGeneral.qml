@@ -3,6 +3,7 @@ import QtQuick.Controls as QQC2
 import QtQuick.Layouts
 import org.kde.kirigami as Kirigami
 import org.kde.kcmutils as KCM
+import "logic.js" as Logic
 
 KCM.SimpleKCM {
     id: page
@@ -14,6 +15,11 @@ KCM.SimpleKCM {
     property alias cfg_refreshMinutes: refreshSpin.value
     property alias cfg_showCompletedTasks: showClosed.checked
     property alias cfg_backgroundSync: backgroundSyncBox.checked
+    property string cfg_dateFormat: "system"
+    property alias cfg_customDateFormat: customDateField.text
+
+    // Plasma sets cfg_ values after the page is created, so follow them.
+    onCfg_dateFormatChanged: dateFormatBox.currentIndex = Math.max(0, dateFormatBox.indexOfValue(cfg_dateFormat))
 
     property var detectedGraphs: []
     property string detectStatus: ""
@@ -129,7 +135,7 @@ KCM.SimpleKCM {
             wrapMode: Text.Wrap
             opacity: 0.8
             text: backgroundSyncBox.checked
-                  ? i18n("Changes from your other devices appear here even when Logseq is closed. This needs the CLI to be signed in (see the README). Trade-off: Logseq's database process then stays running, and it accepts unauthenticated connections from this computer.")
+                  ? i18n("Changes from your other devices appear here even when Logseq is closed. It uses Logseq Desktop's sign-in (see the README). Trade-off: Logseq's database process then stays running, and it accepts unauthenticated connections from this computer.")
                   : i18n("When Logseq Desktop is closed, the widget stops its own database process shortly after you stop using it. Changes from other devices arrive the next time you open Logseq.")
         }
 
@@ -137,6 +143,35 @@ KCM.SimpleKCM {
             id: showClosed
             Kirigami.FormData.label: i18n("TODO list:")
             text: i18n("Show completed and canceled tasks by default")
+        }
+
+        QQC2.ComboBox {
+            id: dateFormatBox
+            Kirigami.FormData.label: i18n("Due dates:")
+            textRole: "text"
+            valueRole: "value"
+            model: Logic.dateFormatOptions(i18n("Like the system (Region & Language settings)"),
+                                           i18n("Custom pattern"))
+            Component.onCompleted: currentIndex = Math.max(0, indexOfValue(page.cfg_dateFormat))
+            onActivated: page.cfg_dateFormat = currentValue
+        }
+
+        QQC2.TextField {
+            id: customDateField
+            visible: dateFormatBox.currentValue === "custom"
+            placeholderText: "d. M. yyyy"
+        }
+
+        QQC2.Label {
+            visible: customDateField.visible
+            Layout.fillWidth: true
+            Layout.maximumWidth: Kirigami.Units.gridUnit * 22
+            wrapMode: Text.WordWrap
+            font: Kirigami.Theme.smallFont
+            opacity: 0.8
+            textFormat: Text.PlainText
+            text: i18n("Looks like: %1. Use d or dd for the day, M, MM, MMM or MMMM for the month, yy or yyyy for the year, and ddd or dddd for the weekday.",
+                       Qt.formatDate(new Date(2026, 10, 18), Logic.datePattern("custom", customDateField.text)))
         }
     }
 }

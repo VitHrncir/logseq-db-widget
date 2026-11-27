@@ -1,5 +1,6 @@
 import QtQuick
 import org.kde.plasma.plasma5support as P5Support
+import "logic.js" as Logic
 
 // Runs logseq_helper.py one request at a time and hands the parsed result to
 // a callback: callback(ok, data, error).
@@ -22,6 +23,12 @@ Item {
     // Keep the CLI's database process syncing while Logseq Desktop is closed.
     // Off: the widget stops that process when idle (never the app's own).
     property bool backgroundSync: false
+
+    // How due and scheduled dates are shown (see Logic.datePattern), and the
+    // system's date locale as the helper reports it (KDE Region & Language).
+    property string dateFormat: "system"
+    property string customDateFormat: ""
+    property string systemTimeLocale: ""
     // Requests queued while this is true count as background work (the
     // refresh timer), not as you using the widget.
     property bool backgroundMode: false
@@ -251,6 +258,15 @@ Item {
             : Math.max(backgroundIdleSeconds * 1000, idleSeconds * 1000 - sinceUse);
         maintainTimer.interval = delay;
         maintainTimer.restart();
+    }
+
+    function formatDate(ms) {
+        var date = new Date(ms);
+        // The system's date locale also names months in custom patterns.
+        var locale = systemTimeLocale.length > 0 ? Qt.locale(systemTimeLocale) : Qt.locale();
+        var pattern = Logic.datePattern(dateFormat, customDateFormat);
+        return pattern.length > 0 ? date.toLocaleDateString(locale, pattern)
+                                  : date.toLocaleDateString(locale, Locale.ShortFormat);
     }
 
     function checkSyncSoon(delayMs) {

@@ -126,6 +126,7 @@ Item {
                 full.setupState = "no-helper";
                 return;
             }
+            full.backend.systemTimeLocale = data.timeLocale || "";
             full.prepareLogseq();
         });
     }

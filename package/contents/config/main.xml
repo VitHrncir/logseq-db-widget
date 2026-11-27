@@ -32,6 +32,14 @@
       <label>Keep Logseq Sync running while Logseq Desktop is closed.</label>
       <default>false</default>
     </entry>
+    <entry name="dateFormat" type="String">
+      <label>How due and scheduled dates are shown: system, iso, dmy-dots, dmy-slashes, mdy or custom.</label>
+      <default>system</default>
+    </entry>
+    <entry name="customDateFormat" type="String">
+      <label>Qt date pattern used when dateFormat is custom.</label>
+      <default>d. M. yyyy</default>
+    </entry>
     <entry name="showCompletedTasks" type="Bool">
       <label>Show completed and canceled tasks by default.</label>
       <default>false</default>

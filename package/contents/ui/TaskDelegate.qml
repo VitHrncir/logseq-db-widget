@@ -30,7 +30,8 @@ Item {
     implicitHeight: layout.implicitHeight + Kirigami.Units.smallSpacing * 2
 
     function formatDate(ms) {
-        return new Date(ms).toLocaleDateString(Qt.locale(), Locale.ShortFormat);
+        return row.backend ? row.backend.formatDate(ms)
+                           : new Date(ms).toLocaleDateString(Qt.locale(), Locale.ShortFormat);
     }
 
     function isOverdue(ms) {

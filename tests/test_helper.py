@@ -22,7 +22,7 @@ HELPER = os.path.join(HERE, "..", "package", "contents", "code", "logseq_helper.
 sys.path.insert(0, os.path.dirname(HELPER))
 sys.dont_write_bytecode = True  # no cache files inside the widget's folder
 from logseq_widget import cli as cli_module  # noqa: E402
-from logseq_widget import journal, processes, safeguards  # noqa: E402
+from logseq_widget import journal, processes, region, safeguards  # noqa: E402
 from logseq_widget import sync as sync_module  # noqa: E402
 
 FAKE_CLI = r'''#!/usr/bin/env python3
@@ -214,6 +214,13 @@ if cmd == ["show", "--id"] or cmd == ["show", "--page"]:
 if cmd == ["list", "task"] and mode == "evil":
     ok({"items": [{"db/id": 1, "block/title": "task " + evil("task") + " ![t](%s/taskmd.png)" % PX,
                    "logseq.property/status": "logseq.property/status.todo"}]})
+if cmd == ["list", "task"] and mode == "dated":
+    import datetime as _dt
+    ms = lambda *d: int(_dt.datetime(*d).timestamp() * 1000)
+    ok({"items": [{"db/id": 7, "block/title": "dated task",
+                   "logseq.property/status": "logseq.property/status.todo",
+                   "logseq.property/deadline": ms(2026, 11, 20, 9),
+                   "logseq.property/scheduled": ms(2026, 11, 3, 9)}]})
 if cmd == ["list", "task"] and mode == "custom":
     ok({"items": [{"db/id": 5, "block/title": "custom one", "logseq.property/status": None,
                    "logseq.property/priority": None}]})
@@ -918,6 +925,44 @@ class HelperTest(unittest.TestCase):
             self.assertFalse(safeguards.graph_recently_written("my graph"))
         finally:
             del os.environ["LOGSEQ_WIDGET_GRAPHS"]
+
+    # --- the system's date format ---------------------------------------------
+    def localerc(self, **formats):
+        home = tempfile.mkdtemp()
+        with open(os.path.join(home, "plasma-localerc"), "w") as f:
+            f.write("[Translations]\nLANGUAGE=en_US\n\n[Formats]\n")
+            for key, value in formats.items():
+                f.write("%s=%s\n" % (key, value))
+        return home
+
+    def test_time_locale_order(self):
+        kde = self.localerc(LC_TIME="cs_CZ.UTF-8", LANG="en_US.UTF-8")
+        none = tempfile.mkdtemp()
+        # KDE's separate date format wins over the language and over LC_TIME...
+        self.assertEqual(region.time_locale({"LANG": "en_US.UTF-8", "LC_TIME": "de_DE.UTF-8"}, kde), "cs_CZ")
+        # ...but LC_ALL overrides everything, as it does for Qt.
+        self.assertEqual(region.time_locale({"LC_ALL": "fr_FR.UTF-8"}, kde), "fr_FR")
+        # Without KDE's file: LC_TIME, then the language.
+        self.assertEqual(region.time_locale({"LANG": "en_US.UTF-8", "LC_TIME": "de_DE.UTF-8"}, none), "de_DE")
+        self.assertEqual(region.time_locale({"LANG": "en_GB.UTF-8"}, none), "en_GB")
+        # C and POSIX say nothing about a date format: keep looking.
+        self.assertEqual(region.time_locale({"LC_ALL": "C.UTF-8", "LANG": "sk_SK.UTF-8"}, none), "sk_SK")
+        self.assertEqual(region.time_locale({}, none), "")
+        # A KConfig-marked key, and an unusable value.
+        marked = self.localerc(**{"LC_TIME[$e]": "pl_PL.UTF-8"})
+        self.assertEqual(region.time_locale({"LANG": "en_US"}, marked), "pl_PL")
+        self.assertEqual(region.time_locale({"LANG": "not a locale; rm -rf"}, none), "")
+
+    def test_locale_names_are_normalized(self):
+        for raw, name in (("cs_CZ.UTF-8", "cs_CZ"), ("de_DE@euro", "de_DE"), ("en_DK.UTF-8@x", "en_DK"),
+                          ("es_419", "es_419"), ("cs", "cs"), ("POSIX", ""), ("", ""), ("../../x", "")):
+            self.assertEqual(region.normalize_locale(raw), name, raw)
+
+    def test_ping_reports_the_date_locale(self):
+        res, _ = self.call({"op": "ping"}, env_extra={
+            "LC_ALL": "", "LC_TIME": "", "LANG": "en_US.UTF-8",
+            "XDG_CONFIG_HOME": self.localerc(LC_TIME="cs_CZ.UTF-8")})
+        self.assertEqual(res["data"]["timeLocale"], "cs_CZ")
 
     def test_folder_in_use(self):
         folder = "/home/u/.cache/logseq-db-widget/appimage-old"

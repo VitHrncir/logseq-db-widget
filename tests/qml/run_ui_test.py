@@ -776,6 +776,89 @@ def main():
     settle_status(2)
     os.environ.pop("FAKE_SERVER", None)
 
+    # 27. Due and scheduled dates: the chosen format, or the system's date format.
+    from PySide6.QtCore import QDate, QLocale
+    from PySide6.QtQml import QQmlComponent
+    def visual_items(item):
+        # List rows are visual children of the list, not QObject children,
+        # so walk the visual tree.
+        yield item
+        for child in item.childItems():
+            yield from visual_items(child)
+    def due_texts():
+        r.app.processEvents()
+        return sorted(o.property("text") for o in visual_items(todo)
+                      if isinstance(o.property("text"), str)
+                      and o.property("text").startswith(("Due ", "Scheduled ")))
+    os.environ["FAKE_MODE"] = "dated"
+    tabs.setProperty("currentIndex", 1)
+    todo.setProperty("filterValue", "all")
+    r.invoke(todo, "refresh")
+    r.wait_idle()
+    check("the dated task is listed", [t["id"] for t in prop(todo, "visibleTasks")] == [7],
+          prop(todo, "visibleTasks"))
+    for mode, custom, locale, due, scheduled in (
+            ("iso", "", "", "2026-11-20", "2026-11-03"),
+            ("dmy-dots", "", "", "20.11.2026", "03.11.2026"),
+            ("dmy-slashes", "", "", "20/11/2026", "03/11/2026"),
+            ("mdy", "", "", "11/20/2026", "11/03/2026"),
+            ("custom", "d. M. yyyy", "", "20. 11. 2026", "3. 11. 2026"),
+            ("custom", "   ", "", "2026-11-20", "2026-11-03")):  # empty pattern: ISO
+        r.backend.setProperty("dateFormat", mode)
+        r.backend.setProperty("customDateFormat", custom)
+        r.backend.setProperty("systemTimeLocale", locale)
+        texts = due_texts()
+        check("dates as %s%s" % (mode, " (%r)" % custom if custom else ""),
+              texts == ["Due " + due, "Scheduled " + scheduled], texts)
+    # "Like the system": the date locale the helper reported, not Qt's default.
+    for name in ("de_DE", "cs_CZ", "en_US"):
+        r.backend.setProperty("dateFormat", "system")
+        r.backend.setProperty("systemTimeLocale", name)
+        expected = QLocale(name).toString(QDate(2026, 11, 20), QLocale.FormatType.ShortFormat)
+        texts = due_texts()
+        check("system date format for %s (%s)" % (name, expected), "Due " + expected in texts, texts)
+    # Custom patterns name months in the system's date language.
+    r.backend.setProperty("dateFormat", "custom")
+    r.backend.setProperty("customDateFormat", "d MMMM yyyy")
+    r.backend.setProperty("systemTimeLocale", "de_DE")
+    check("custom month names follow the system", "Due 20 November 2026" in due_texts(), due_texts())
+    r.backend.setProperty("systemTimeLocale", "cs_CZ")
+    expected = "Due 20 " + QLocale("cs_CZ").toString(QDate(2026, 11, 20), "MMMM") + " 2026"
+    check("custom month names follow the system (cs_CZ)", expected in due_texts(), (expected, due_texts()))
+    r.shot("dates-custom")
+    # Setup takes the date locale from the helper (KDE's Region & Language file).
+    kde_config = tempfile.mkdtemp()
+    with open(os.path.join(kde_config, "plasma-localerc"), "w") as f:
+        f.write("[Formats]\nLC_TIME=cs_CZ.UTF-8\n")
+    saved = {k: os.environ.get(k) for k in ("XDG_CONFIG_HOME", "LC_ALL")}
+    os.environ["XDG_CONFIG_HOME"], os.environ["LC_ALL"] = kde_config, ""
+    r.backend.setProperty("systemTimeLocale", "")
+    os.environ["FAKE_MODE"] = "normal"
+    r.invoke(full, "runSetup")
+    r.wait_idle()
+    check("setup learns the system's date locale", r.backend.property("systemTimeLocale") == "cs_CZ",
+          r.backend.property("systemTimeLocale"))
+    for k, v in saved.items():
+        if v is None:
+            os.environ.pop(k, None)
+        else:
+            os.environ[k] = v
+    # The settings page's choices, from logic.js.
+    comp = QQmlComponent(r.engine)
+    comp.setData(b'import QtQuick\nimport "logic.js" as Logic\nQtObject { property var opts: '
+                 b'Logic.dateFormatOptions("Like the system", "Custom pattern") }',
+                 QUrl.fromLocalFile(os.path.join(ROOT, "package/contents/ui/x.qml")))
+    obj = comp.create()
+    opts = obj.property("opts").toVariant() if hasattr(obj.property("opts"), "toVariant") else obj.property("opts")
+    check("settings offer the date formats, labelled by example",
+          [(o["value"], o["text"]) for o in opts] == [
+              ("system", "Like the system"), ("iso", "2026-11-18"), ("dmy-dots", "18.11.2026"),
+              ("dmy-slashes", "18/11/2026"), ("mdy", "11/18/2026"), ("custom", "Custom pattern")], opts)
+    r.backend.setProperty("dateFormat", "system")
+    r.backend.setProperty("customDateFormat", "")
+    todo.setProperty("filterValue", "open")
+    tabs.setProperty("currentIndex", 0)
+
     # ===================== security =====================
     import http.server, socketserver, threading
     from PySide6.QtGui import QDesktopServices

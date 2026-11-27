@@ -34,6 +34,8 @@ PlasmoidItem {
         graph: root.graph
         pythonCommand: Plasmoid.configuration.pythonCommand || "python3"
         backgroundSync: Plasmoid.configuration.backgroundSync
+        dateFormat: Plasmoid.configuration.dateFormat || "system"
+        customDateFormat: Plasmoid.configuration.customDateFormat
     }
 
     SyncKeeper {
