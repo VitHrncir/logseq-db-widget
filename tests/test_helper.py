@@ -22,7 +22,7 @@ HELPER = os.path.join(HERE, "..", "package", "contents", "code", "logseq_helper.
 sys.path.insert(0, os.path.dirname(HELPER))
 sys.dont_write_bytecode = True  # no cache files inside the widget's folder
 from logseq_widget import cli as cli_module  # noqa: E402
-from logseq_widget import journal, processes, region, safeguards  # noqa: E402
+from logseq_widget import journal, maintenance, processes, region, safeguards  # noqa: E402
 from logseq_widget import sync as sync_module  # noqa: E402
 
 FAKE_CLI = r'''#!/usr/bin/env python3
@@ -297,6 +297,12 @@ if cmd == ["sync", "status"]:
         "graph-id": None if gid == "none" else gid,
         "pending-local": int(os.environ.get("FAKE_PENDING", "0")),
         "pending-asset": int(os.environ.get("FAKE_PENDING_ASSET", "0"))})
+if (cmd == ["sync", "start"] and os.environ.get("FAKE_SYNC_START") == "stuck"
+        and not os.path.exists(os.environ["FAKE_LOG"] + ".stopped-sync")):
+    # Logseq 2.0.4 with a connection attempt cut off by sleep: the session
+    # counts as active, so start leaves it alone and it never opens. After
+    # `sync stop` (which closes it), start connects normally.
+    err("sync-start-timeout", "sync start timed out before websocket reached open state")
 if cmd == ["sync", "start"] and os.environ.get("FAKE_SYNC_START") == "timeout":
     # Like the real CLI when the connection doesn't open within --timeout-ms.
     err("sync-start-timeout", "sync start timed out before websocket reached open state")
@@ -366,6 +372,8 @@ class HelperTest(unittest.TestCase):
         for suffix in (".tags", ".stopped", ".stopped-sync", ".synced"):
             if os.path.exists(self.log + suffix):
                 os.remove(self.log + suffix)
+        # Nor may the widget's own state (its cache folder).
+        self.cache = tempfile.mkdtemp()
 
     def call(self, req, mode="normal", encode=True, graph="work", cli=None, env_extra=None):
         open(self.log, "w").close()
@@ -375,7 +383,8 @@ class HelperTest(unittest.TestCase):
             arg = urllib.parse.quote(arg, safe="-_.")
         # An empty process list, so a real Logseq on this machine can't affect tests.
         env = dict(os.environ, FAKE_LOG=self.log, FAKE_MODE=mode, LOGSEQ_WIDGET_PROC=EMPTY_PROC,
-                   LOGSEQ_WIDGET_GRAPHS=EMPTY_PROC)  # no real graph folders
+                   LOGSEQ_WIDGET_GRAPHS=EMPTY_PROC,  # no real graph folders
+                   XDG_CACHE_HOME=self.cache)
         env.update(env_extra or {})
         out = subprocess.run([sys.executable, HELPER, arg], capture_output=True, text=True, env=env)
         self.assertEqual(out.returncode, 0, out.stderr)
@@ -963,6 +972,89 @@ class HelperTest(unittest.TestCase):
             "LC_ALL": "", "LC_TIME": "", "LANG": "en_US.UTF-8",
             "XDG_CONFIG_HOME": self.localerc(LC_TIME="cs_CZ.UTF-8")})
         self.assertEqual(res["data"]["timeLocale"], "cs_CZ")
+
+    # --- a background session that stays disconnected --------------------------
+    def keep_syncing(self, **env):
+        base = {"FAKE_SERVER": "cli", "FAKE_SYNC": "closed", "FAKE_SYNC_START": "stuck"}
+        base.update(env)
+        res, calls = self.call({"op": "maintain", "backgroundSync": True}, env_extra=base)
+        self.assertTrue(res["ok"], res)
+        return res["data"], [c[-2:] for c in calls]
+
+    def down_record(self, **changes):
+        import glob
+        (path,) = glob.glob(os.path.join(self.cache, "logseq-db-widget", "sync-down-*.json"))
+        if changes:
+            with open(path) as f:
+                data = json.load(f)
+            data.update(changes)
+            with open(path, "w") as f:
+                json.dump(data, f)
+        with open(path) as f:
+            return json.load(f)
+
+    def test_stuck_session_is_restarted_once_it_has_been_down_a_while(self):
+        # First sight: just renew the login and remember when it was seen down.
+        data, cmds = self.keep_syncing()
+        self.assertEqual(data["action"], "login-renewed")
+        self.assertNotIn(["sync", "stop"], cmds)
+        self.assertIn("since", self.down_record())
+        # Still down five minutes later: close the stuck session, start afresh.
+        self.down_record(since=time.time() - 300)
+        data, cmds = self.keep_syncing()
+        self.assertEqual(data["action"], "sync-restarted", data)
+        starts = [i for i, c in enumerate(cmds) if c == ["sync", "start"]]
+        self.assertEqual(len(starts), 2, cmds)
+        self.assertLess(starts[0], cmds.index(["sync", "stop"]), "renew first, then restart")
+        self.assertLess(cmds.index(["sync", "stop"]), starts[1])
+        status, _ = self.status(FAKE_SERVER="cli", FAKE_SYNC="closed")
+        self.assertEqual(status["state"], "cloud", "connected after the restart")
+
+    def test_renewing_a_disconnected_session_waits_only_briefly(self):
+        # Maintenance shares the widget's request queue: no 45-second wait
+        # just to hand over a login.
+        self.keep_syncing()
+        start = [p for p in self.parsed if p["pos"] == ["sync", "start"]][0]
+        self.assertEqual(start["opts"].get("timeout-ms"), "5000")
+        self.setUp()
+        self.keep_syncing(FAKE_SYNC="open", FAKE_SYNC_START="")
+        start = [p for p in self.parsed if p["pos"] == ["sync", "start"]][0]
+        self.assertEqual(start["opts"].get("timeout-ms"), "45000")
+
+    def test_restarts_are_rate_limited(self):
+        self.keep_syncing()
+        self.down_record(since=time.time() - 3600, restarted=time.time() - 120)
+        data, cmds = self.keep_syncing()
+        self.assertNotIn(["sync", "stop"], cmds, "restarted two minutes ago: wait")
+        self.down_record(restarted=time.time() - 700)
+        data, cmds = self.keep_syncing()
+        self.assertIn(["sync", "stop"], cmds)
+
+    def test_a_connected_session_forgets_its_down_time(self):
+        self.keep_syncing()
+        self.down_record()  # exists
+        self.keep_syncing(FAKE_SYNC="open", FAKE_SYNC_START="")
+        import glob
+        self.assertEqual(glob.glob(os.path.join(self.cache, "logseq-db-widget", "sync-down-*")), [])
+
+    def test_never_restarts_without_keep_syncing_or_with_desktop_open(self):
+        self.keep_syncing()
+        self.down_record(since=time.time() - 3600)
+        res, calls = self.call({"op": "maintain", "backgroundSync": False},
+                               env_extra={"FAKE_SERVER": "cli", "FAKE_SYNC": "closed",
+                                          "FAKE_SYNC_START": "stuck"})
+        self.assertEqual(res["data"]["reason"], "syncing")
+        self.assertFalse(any(c[-2:] in (["sync", "stop"], ["sync", "start"]) for c in calls))
+        data, cmds = self.keep_syncing(LOGSEQ_WIDGET_PROC=fake_proc(DESKTOP))
+        self.assertEqual(data["reason"], "desktop-open")
+        self.assertNotIn(["sync", "stop"], cmds)
+
+    def test_restart_timing(self):
+        now = 1_000_000.0
+        self.assertFalse(maintenance.should_restart({"since": now - 60}, now))
+        self.assertTrue(maintenance.should_restart({"since": now - 300}, now))
+        self.assertFalse(maintenance.should_restart({"since": now - 3600, "restarted": now - 60}, now))
+        self.assertTrue(maintenance.should_restart({"since": now - 3600, "restarted": now - 601}, now))
 
     def test_folder_in_use(self):
         folder = "/home/u/.cache/logseq-db-widget/appimage-old"

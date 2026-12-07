@@ -327,7 +327,8 @@ Item {
                 return;
             }
             backend.call("maintain", { backgroundSync: backend.backgroundSync }, function (ok, data, error) {
-                var started = ok && data && (data.action === "sync-started" || data.action === "login-renewed");
+                var started = ok && data && (data.action === "sync-started" || data.action === "login-renewed"
+                                             || data.action === "sync-restarted");
                 if (started) {
                     // Let it connect (a reconnecting session may wait up to 30 s
                     // for Logseq's next attempt), then update the marker.

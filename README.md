@@ -151,6 +151,7 @@ How the widget manages that process:
 - **If it can't tell what state sync is in, it changes nothing.**
 - **"Keep syncing" runs on a timer that doesn't depend on the widget being opened**, so it also starts after a reboot when the widget sits closed in a panel.
 - **It keeps the background session's login fresh.** Logseq doesn't renew the login token of a sync session the CLI started; once the token expires (after about an hour), every reconnect is refused. With "Keep syncing" on, the widget hands the session a freshly renewed login every few minutes, which also rescues a session already stuck that way.
+- **It restarts a background session that stays disconnected.** In Logseq 2.0.4 and earlier, a connection attempt cut off by the computer going to sleep hangs forever, without retrying, so sync stays down until Logseq's process restarts (fixed in Logseq after 2.0.4). If a session the widget looks after is still disconnected about five minutes after it was first seen down (time asleep counts), the widget closes it and starts a fresh one, at most once every ten minutes. While you're offline, that just means an occasional harmless retry.
 - **On a computer shared with other user accounts**, text you add is briefly visible to them in the process list (for about a second, in the logseq CLI's command line). The CLI offers no other way to pass task text. The widget's own request travels in the environment, which other accounts can't read.
 
 ## Data safety
@@ -209,6 +210,7 @@ grep -h "start-skipped\|db-sync" ~/logseq/graphs/*/db-worker-node-*.log | tail -
 
 - **`desktop-open` in the widget's decisions** means it thinks Logseq Desktop is still running; `ps -o args= -u $USER | grep -i logseq` shows what it's seeing.
 - **`sync-skipped`** means Logseq accepted "start sync" but didn't start it. Its own log (the third command) names the reason, such as `:client-op-not-ready`.
+- **Sync marked offline for a long time** after the computer slept, with Logseq 2.0.4 or earlier: the connection attempt hung. Since 0.15.1 the widget restarts such a session at its next check after five minutes; the log shows `restarting it`.
 - **Sync running but marked offline** usually means a network or sign-in problem; hover over the marker for details.
 
 The helper logs every step to `~/.cache/logseq-db-widget/helper.log`: which Logseq it found, unpacking, each CLI command with its exit code and duration, and errors. It never logs your note text or page names. Watch it live while the widget starts:

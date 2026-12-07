@@ -154,6 +154,7 @@ class Runner:
         os.environ["FAKE_LOG"] = self.log
         os.environ["LOGSEQ_WIDGET_PROC"] = tempfile.mkdtemp()  # no Logseq Desktop "running"
         os.environ["LOGSEQ_WIDGET_GRAPHS"] = tempfile.mkdtemp()  # no real graph folders
+        os.environ["XDG_CACHE_HOME"] = tempfile.mkdtemp()  # nor the real widget's cache
         os.environ["FAKE_MODE"] = "normal"
 
         qInstallMessageHandler(self.on_message)
@@ -460,6 +461,7 @@ def main():
     shutil.copytree(os.path.join(ROOT, "package/contents/code"), installed,
                     ignore=shutil.ignore_patterns("__pycache__"))
     real_home = os.environ["HOME"]
+    real_cache = os.environ.pop("XDG_CACHE_HOME", None)  # so the log goes under the fake home
     real_path = r.backend.property("helperPath")
     os.environ["HOME"] = fake_home
     r.backend.setProperty("helperPath", "/nonexistent/qrc-style/logseq_helper.py")
@@ -469,6 +471,8 @@ def main():
     log_path = os.path.join(fake_home, ".cache", "logseq-db-widget", "helper.log")
     check("helper log created", os.path.exists(log_path))
     os.environ["HOME"] = real_home
+    if real_cache is not None:
+        os.environ["XDG_CACHE_HOME"] = real_cache
     r.backend.setProperty("helperPath", real_path)
 
     # 13. Python missing: explained, not stuck.
@@ -770,6 +774,39 @@ def main():
           ["sync", "start"] in [c[-2:] for c in r.calls()]
           and r.backend.property("syncState") == "cloud",
           (r.backend.property("syncState"), r.calls()))
+    os.environ.pop("FAKE_SYNC", None)
+    # Logseq 2.0.4: a connection attempt cut off by sleep never opens, and
+    # `sync start` leaves it alone. Still down at a later check: restarted.
+    for suffix in (".synced", ".stopped-sync"):
+        if os.path.exists(r.log + suffix):
+            os.remove(r.log + suffix)
+    os.environ["FAKE_SERVER"], os.environ["FAKE_SYNC"] = "cli", "closed"
+    os.environ["FAKE_SYNC_START"] = "stuck"
+    r.fresh_log()
+    r.invoke(r.backend, "maintainNow")
+    settle_status(9)
+    import glob as _glob
+    down_files = _glob.glob(os.path.join(os.environ["XDG_CACHE_HOME"], "logseq-db-widget", "sync-down-*.json"))
+    check("a stuck session is not restarted at first sight, but remembered",
+          ["sync", "stop"] not in [c[-2:] for c in r.calls()] and len(down_files) == 1,
+          (down_files, r.calls()))
+    r.invoke(r.backend, "checkSyncNow")
+    settle_status(2)
+    check("and shows as not synced", r.backend.property("syncState") == "local",
+          r.backend.property("syncState"))
+    for path in _glob.glob(os.path.join(os.environ["XDG_CACHE_HOME"], "logseq-db-widget", "sync-down-*.json")):
+        with open(path) as f:
+            rec = json.load(f)
+        rec["since"] -= 600
+        with open(path, "w") as f:
+            json.dump(rec, f)
+    r.fresh_log()
+    r.invoke(r.backend, "maintainNow")
+    settle_status(9)
+    check("still down later: restarted, and synced again",
+          ["sync", "stop"] in [c[-2:] for c in r.calls()]
+          and r.backend.property("syncState") == "cloud", (r.backend.property("syncState"), r.calls()))
+    os.environ.pop("FAKE_SYNC_START", None)
     os.environ.pop("FAKE_SYNC", None)
     r.backend.setProperty("backgroundSync", False)
     r.backend.setProperty("backgroundIdleSeconds", 5)

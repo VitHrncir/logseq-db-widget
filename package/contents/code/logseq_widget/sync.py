@@ -32,8 +32,13 @@ def find_server(cli):
     return None
 
 
-def sync_state(cli):
-    """(syncing, last_error) for a running process; syncing is None if unknown."""
+def connection_state(cli):
+    """(state, last_error) of a running process's sync, e.g. ("open", None).
+
+    The state is None if it couldn't be read. "open" is connected; "closed"
+    means a sync session exists but isn't connected (reconnecting, offline,
+    or stuck); "stopped" and "inactive" mean there is no session.
+    """
     try:
         data = cli.run(["sync", "status"])
     except HelperError as exc:
@@ -42,9 +47,16 @@ def sync_state(cli):
     state = data.get("ws-state") if isinstance(data, dict) else None
     if not state:
         return None, None
-    state = str(state).lstrip(":")
     last_error = data.get("last-error") if isinstance(data, dict) else None
-    return state not in NO_SYNC_STATES, (str(last_error) if last_error else None)
+    return str(state).lstrip(":"), (str(last_error) if last_error else None)
+
+
+def sync_state(cli):
+    """(syncing, last_error) for a running process; syncing is None if unknown."""
+    state, last_error = connection_state(cli)
+    if state is None:
+        return None, None
+    return state not in NO_SYNC_STATES, last_error
 
 
 SET_PASSWORD_HINT = ("Save it again with the widget's tools/logseq-sync-sessions.py "
@@ -90,9 +102,14 @@ def explain_sync_error(raw):
 # How long `sync start` may wait for the connection to open. The CLI's own
 # default is 10 seconds, shorter than Logseq's reconnect delay (up to 30 s).
 SYNC_START_TIMEOUT_MS = 45000
+# When only renewing the login of a session that isn't connected, there is
+# nothing worth waiting for: the login is handed over before the wait starts.
+# (Maintenance shares the widget's request queue, so a long wait here would
+# hold up everything else in the widget.)
+RENEW_WAIT_MS = 5000
 
 
-def start_sync(cli, renewing=False):
+def start_sync(cli, renewing=False, timeout_ms=SYNC_START_TIMEOUT_MS):
     """Start sync, or renew the login of a session that is already running.
 
     Logseq never renews the login token of a sync session the CLI started: it
@@ -106,7 +123,7 @@ def start_sync(cli, renewing=False):
     """
     action = "login-renewed" if renewing else "sync-started"
     try:
-        data = cli.run(["--timeout-ms", SYNC_START_TIMEOUT_MS, "sync", "start"])
+        data = cli.run(["--timeout-ms", timeout_ms, "sync", "start"])
         state = str(data.get("ws-state") or "").lstrip(":") if isinstance(data, dict) else ""
     except HelperError as exc:
         if exc.code != "sync-start-timeout":
