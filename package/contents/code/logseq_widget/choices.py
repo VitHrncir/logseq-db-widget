@@ -64,11 +64,19 @@ def with_values(choices):
 
 
 def load_choices(cli):
+    """Statuses and priorities, built-in and yours, in the graph's order.
+
+    If they can't be read, the built-in ones are returned with
+    choicesComplete false, so the widget keeps the full lists it had (yours
+    included) rather than replacing them with the built-ins.
+    """
+    complete = True
     try:
         rows = cli.query(CHOICES_QUERY, CHOICE_PROPERTIES)
     except HelperError as exc:
         log("choices lookup failed: %s" % (exc.code or "helper"))
         rows = []
+        complete = False
     found = {"logseq.property/status": [], "logseq.property/priority": []}
     for row in rows or []:
         if not (isinstance(row, list) and len(row) == 2 and isinstance(row[1], dict)):
@@ -86,7 +94,7 @@ def load_choices(cli):
             "checkbox": choice.get("logseq.property/choice-checkbox-state"),
             "order": str(choice.get("block/order") or ""),
         })
-    out = {}
+    out = {"choicesComplete": complete}
     for prop, key, fallback in (("logseq.property/status", "statuses", FALLBACK_STATUSES),
                                 ("logseq.property/priority", "priorities", FALLBACK_PRIORITIES)):
         choices = sorted(found[prop], key=lambda c: c.pop("order"))

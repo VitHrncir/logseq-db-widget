@@ -187,6 +187,8 @@ if rest[0] == "query":
             rows[1]["block/page"] = {"logseq.property/deleted-at": 1770000000000}  # its page deleted
         ok({"result": [[k, v] for k, v in rows.items()]})
     if "[?pi ...]" in q:
+        if mode == "nochoices":
+            err("server-cleanup-failed", "could not reach the graph")
         S, P = "logseq.property/status", "logseq.property/priority"
         def c(i, title, order, ident=None, box=None):
             d = {"db/id": i, "block/title": title, "block/order": order}
@@ -195,6 +197,15 @@ if rest[0] == "query":
             return d
         if mode == "evil":
             ok({"result": [[S, c(71, evil("status"), "a1", S + ".todo")]]})
+        if mode == "backlog":
+            # A priority you added that shares its name with a built-in status.
+            ok({"result": [
+                [S, c(70, "Backlog", "a0", S + ".backlog")],
+                [S, c(71, "Todo", "a1", S + ".todo")],
+                [P, c(81, "Low", "a1", P + ".low")],
+                [P, c(83, "High", "a3", P + ".high")],
+                [P, c(86, "backlog", "a0")],
+            ]})
         ok({"result": [
             [S, c(74, "Done", "a4", S + ".done", True)],
             [S, c(71, "Todo", "a1", S + ".todo", False)],
@@ -588,6 +599,29 @@ class HelperTest(unittest.TestCase):
             res, calls = self.call({"op": "taskSet", "id": 3, "status": bad})
             self.assertFalse(res["ok"], bad)
             self.assertEqual(calls, [], bad)
+
+    def test_your_priority_named_like_a_status(self):
+        # A "backlog" priority you added, next to Logseq's Backlog status.
+        res, _ = self.call({"op": "statuses"}, mode="backlog")
+        pri = res["data"]["priorities"]
+        self.assertEqual([p["title"] for p in pri], ["backlog", "Low", "High"], "the graph's order")
+        backlog = pri[0]
+        self.assertEqual((backlog["id"], backlog["ident"], backlog["value"]), (86, None, 86))
+        self.assertEqual(res["data"]["statuses"][0]["value"], 70, "the status stays separate")
+        res, calls = self.call({"op": "taskAdd", "text": "Someday", "priority": 86}, mode="backlog")
+        self.assertTrue(res["ok"], res)
+        self.assertEqual(calls[-1][-1], "{:logseq.property/priority 86}")
+        res, calls = self.call({"op": "taskSet", "id": 3, "priority": 86}, mode="backlog")
+        self.assertTrue(res["ok"], res)
+        self.assertEqual(calls[-1][-1], "{:logseq.property/priority 86}")
+
+    def test_choices_that_cant_be_read_are_marked(self):
+        res, _ = self.call({"op": "tasks"})
+        self.assertTrue(res["data"]["choicesComplete"])
+        res, _ = self.call({"op": "tasks"}, mode="nochoices")
+        self.assertTrue(res["ok"], res)
+        self.assertFalse(res["data"]["choicesComplete"], "built-ins only: not the full list")
+        self.assertEqual([p["title"] for p in res["data"]["priorities"]], ["Low", "Medium", "High", "Urgent"])
 
     def test_task_add_with_your_priority(self):
         res, calls = self.call({"op": "taskAdd", "text": "Think about it", "priority": 85})

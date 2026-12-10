@@ -106,8 +106,13 @@ ColumnLayout {
             }
             todo.errorText = "";
             // Choices come with every refresh, so ones you add appear here.
-            todo.statuses = data.statuses || [];
-            todo.priorities = data.priorities || [];
+            // If Logseq couldn't list them this time, the helper sends only
+            // the built-in ones: keep the full lists from before instead.
+            var complete = data.choicesComplete !== false;
+            if (complete || todo.statuses.length === 0)
+                todo.statuses = data.statuses || [];
+            if (complete || todo.priorities.length === 0)
+                todo.priorities = data.priorities || [];
             todo.tagSummary = data.tags || [];
             // A remembered tag that no longer exists falls back to all tags.
             if (todo.tagFilterId >= 0 && todo.tagFilterTag === null)

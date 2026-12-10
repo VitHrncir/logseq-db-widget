@@ -164,7 +164,9 @@ Item {
             }
             if (!Plasmoid.configuration.graphName)
                 full.plasmoidItem.detectedGraph = data.current;
+            // Another graph may have other statuses and priorities.
             todoView.statuses = [];
+            todoView.priorities = [];
             full.markAllStale();
             full.setupState = "ready";
             full.refreshCurrent();

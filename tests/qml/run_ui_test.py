@@ -402,6 +402,25 @@ def main():
     check("a scheduled date works with a tag in the text too",
           convert and "--scheduled" in convert[0] and "--deadline" not in convert[0], r.calls())
     dp.setProperty("kind", "deadline")
+    # A priority you added in Logseq, from the ! button.
+    yours = [p for p in prop(todo, "priorities") if p["title"] == "Idea"]
+    check("your own priorities are in the ! menu", len(yours) == 1, prop(todo, "priorities"))
+    todo.setProperty("newPriority", yours[0])
+    r.find("newTask").setProperty("text", "Maybe later")
+    r.fresh_log()
+    r.invoke(todo, "addTask")
+    r.wait_idle()
+    check("a new task gets your own priority",
+          any(c[-2:] == ["--update-properties", "{:logseq.property/priority 85}"] for c in r.calls()), r.calls())
+    # Logseq can't list the choices for a moment: yours stay available.
+    os.environ["FAKE_MODE"] = "nochoices"
+    r.invoke(todo, "refresh")
+    r.wait_idle()
+    os.environ["FAKE_MODE"] = "normal"
+    check("your own priorities stay when Logseq can't list them for a moment",
+          [p["title"] for p in prop(todo, "priorities")] == ["Low", "High", "Idea"], prop(todo, "priorities"))
+    r.invoke(todo, "refresh")
+    r.wait_idle()
     todo.setProperty("tagFilterId", 51)  # shopping
     r.find("newTask").setProperty("text", "Eggs #shopping")
     r.fresh_log()
