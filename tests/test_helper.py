@@ -23,7 +23,7 @@ HELPER = os.path.join(HERE, "..", "package", "contents", "code", "logseq_helper.
 sys.path.insert(0, os.path.dirname(HELPER))
 sys.dont_write_bytecode = True  # no cache files inside the widget's folder
 from logseq_widget import cli as cli_module  # noqa: E402
-from logseq_widget import appimage, journal, maintenance, processes, region, safeguards  # noqa: E402
+from logseq_widget import appimage, journal, kde_calendar, maintenance, processes, region, safeguards  # noqa: E402
 from logseq_widget import sync as sync_module  # noqa: E402
 
 FAKE_CLI = r'''#!/usr/bin/env python3
@@ -167,6 +167,17 @@ if rest[0] == "query":
                 4: {"block/tags": [task, work, shop]},
                 2: {"block/tags": [task, shop]},
                 3: {"block/tags": [task, card]}}
+        if mode == "calendar":
+            graph = real_opts.get("graph")
+            ids = (11, 12, 13, 14, 15, 16) if graph == "work" else (21,)
+            out = []
+            for i in ids:
+                row = {"block/uuid": "00000000-0000-0000-0000-%012d" % i,
+                       "block/tags": [task, work] if i == 11 else [task]}
+                if i == 15:
+                    row["logseq.property/deleted-at"] = 1770000000000
+                out.append([i, row])
+            ok({"result": out})
         if mode == "custom":
             ok({"result": [[5, {"block/tags": [task],
                                 "logseq.property/status": {"db/id": 75, "block/title": "Waiting"},
@@ -222,6 +233,32 @@ if cmd == ["list", "task"] and mode == "dated":
                    "logseq.property/status": "logseq.property/status.todo",
                    "logseq.property/deadline": ms(2026, 11, 20, 9),
                    "logseq.property/scheduled": ms(2026, 11, 3, 9)}]})
+if cmd == ["list", "task"] and mode == "calendar":
+    # Like the real CLI: reading a graph starts its database process if needed.
+    open(os.environ["FAKE_LOG"] + ".started", "w").close()
+    if os.path.exists(os.environ["FAKE_LOG"] + ".stopped"):
+        os.remove(os.environ["FAKE_LOG"] + ".stopped")
+    import datetime as _dt
+    ms = lambda *d: int(_dt.datetime(*d).timestamp() * 1000)
+    S, P = "logseq.property/status.", "logseq.property/priority."
+    if real_opts.get("graph") != "work":
+        ok({"items": [{"db/id": 21, "block/title": "personal errand", "logseq.property/status": S + "todo",
+                       "logseq.property/deadline": ms(2026, 12, 20)}]})
+    ok({"items": [
+        {"db/id": 11, "block/title": "all-day task", "logseq.property/status": S + "todo",
+         "logseq.property/deadline": ms(2026, 12, 15), "block/updated-at": 1765000000000},
+        {"db/id": 12, "block/title": "timed task", "logseq.property/status": S + "todo",
+         "logseq.property/deadline": ms(2026, 12, 16, 14, 30)},
+        {"db/id": 13, "block/title": "no due date", "logseq.property/status": S + "todo",
+         "logseq.property/scheduled": ms(2026, 12, 17)},
+        {"db/id": 14, "block/title": "finished", "logseq.property/status": S + "done",
+         "logseq.property/deadline": ms(2026, 12, 1)},
+        {"db/id": 15, "block/title": "deleted", "logseq.property/status": S + "todo",
+         "logseq.property/deadline": ms(2026, 12, 2)},
+        {"db/id": 16, "block/title": "Buy milk, eggs; and\nřeřicha " + "ü" * 60,
+         "logseq.property/status": S + "doing", "logseq.property/priority": P + "urgent",
+         "logseq.property/deadline": ms(2026, 12, 18)},
+    ]})
 if cmd == ["list", "task"] and mode == "custom":
     ok({"items": [{"db/id": 5, "block/title": "custom one", "logseq.property/status": None,
                    "logseq.property/priority": None}]})
@@ -275,6 +312,10 @@ if cmd == ["server", "list"] and os.path.exists(SYNCED):
                      "status": "running", "pid": 4242,
                      "revision": os.environ.get("FAKE_SERVER_REV", "rev-1")}
                     for g in ("work", "personal")]})
+if cmd == ["server", "list"] and os.path.exists(os.environ["FAKE_LOG"] + ".started") \
+        and os.environ.get("FAKE_SERVER", "none") == "none":
+    ok({"servers": [{"repo": "logseq_db_" + g, "graph": g, "owner-source": "cli", "status": "running",
+                     "pid": 4242, "revision": "rev-1"} for g in ("work", "personal")]})
 if cmd == ["server", "list"]:
     owner = os.environ.get("FAKE_SERVER", "none")
     servers = [] if owner == "none" else [
@@ -370,7 +411,7 @@ class HelperTest(unittest.TestCase):
     def setUp(self):
         # State the fake CLI keeps between calls (created tags, stopped
         # processes and sync) must not leak from one test into the next.
-        for suffix in (".tags", ".stopped", ".stopped-sync", ".synced"):
+        for suffix in (".tags", ".stopped", ".stopped-sync", ".synced", ".started"):
             if os.path.exists(self.log + suffix):
                 os.remove(self.log + suffix)
         # Nor may the widget's own state (its cache folder).
@@ -1103,6 +1144,175 @@ class HelperTest(unittest.TestCase):
             self.assertEqual(processes.stop_stranded_workers(proc), [])
             self.assertIsNone(child.poll(), "still running")
         self.assertEqual(processes.stranded_workers(fake_proc(DB_WORKER, DESKTOP, RENDERER)), [])
+
+    # --- the KDE calendar ----------------------------------------------------
+    def calendar(self, graphs=("work",), enabled=True, instance="7", **env):
+        data_home = getattr(self, "data_home", None) or tempfile.mkdtemp()
+        self.data_home = data_home
+        res, calls = self.call({"op": "calendar", "instance": instance, "enabled": enabled,
+                                "graphs": list(graphs)}, mode="calendar",
+                               env_extra=dict({"XDG_DATA_HOME": data_home}, **env))
+        self.assertTrue(res["ok"], res)
+        return res["data"], [c[4:] if "--graph" in c else c[2:] for c in calls]
+
+    def ics(self):
+        path = os.path.join(self.data_home, "logseq-db-widget", "logseq-tasks.ics")
+        with open(path, "rb") as f:
+            raw = f.read()
+        return raw.decode("utf-8")
+
+    def unfolded(self):
+        return self.ics().replace("\r\n ", "")
+
+    def test_calendar_has_only_tasks_with_a_due_date(self):
+        data, _ = self.calendar()
+        self.assertEqual(data["tasks"], 4, data)
+        text = self.unfolded()
+        self.assertIn("SUMMARY:all-day task", text)
+        self.assertIn("SUMMARY:timed task", text)
+        self.assertIn("SUMMARY:finished", text)
+        self.assertNotIn("no due date", text, "a task without a due date is ignored")
+        self.assertNotIn("SUMMARY:deleted", text, "deleted tasks are left out")
+        self.assertEqual(text.count("BEGIN:VTODO"), 4)
+
+    def test_calendar_entries(self):
+        self.calendar()
+        text = self.unfolded()
+        todos = {t.split("SUMMARY:")[1].split("\r\n")[0]: t for t in text.split("BEGIN:VTODO")[1:]}
+        day = todos["all-day task"]
+        self.assertIn("DTSTART;VALUE=DATE:20261215\r\n", day)
+        self.assertIn("DUE;VALUE=DATE:20261215\r\n", day)
+        self.assertIn("UID:00000000-0000-0000-0000-000000000011@logseq-db-widget", day)
+        self.assertIn("URL:logseq://graph/work?block-id=00000000-0000-0000-0000-000000000011", day)
+        self.assertIn("CATEGORIES:work,work", day)  # the graph, then its tags
+        self.assertIn("STATUS:NEEDS-ACTION", day)
+        timed = todos["timed task"]
+        due = datetime.datetime(2026, 12, 16, 14, 30).astimezone(datetime.timezone.utc)
+        self.assertIn("DUE:" + due.strftime("%Y%m%dT%H%M%SZ"), timed)
+        self.assertIn("DTSTART:" + due.strftime("%Y%m%dT%H%M%SZ"), timed)
+        done = todos["finished"]
+        self.assertIn("STATUS:COMPLETED", done)
+        self.assertIn("PERCENT-COMPLETE:100", done)
+        odd = [t for k, t in todos.items() if k.startswith("Buy milk")][0]
+        self.assertIn("SUMMARY:Buy milk\\, eggs\\; and\\nřeřicha", odd)
+        self.assertIn("STATUS:IN-PROCESS", odd)
+        self.assertIn("PRIORITY:1", odd)
+
+    def test_calendar_file_format(self):
+        self.calendar()
+        raw = self.ics()
+        self.assertTrue(raw.startswith("BEGIN:VCALENDAR\r\nVERSION:2.0\r\n"))
+        self.assertTrue(raw.endswith("END:VCALENDAR\r\n"))
+        for line in raw.split("\r\n"):
+            self.assertLessEqual(len(line.encode("utf-8")), 75, line)
+        self.assertNotIn("\n", raw.replace("\r\n", ""), "only CRLF line ends")
+        mode = os.stat(os.path.join(self.data_home, "logseq-db-widget", "logseq-tasks.ics")).st_mode
+        self.assertEqual(mode & 0o777, 0o600)
+
+    def test_calendar_several_graphs_and_widgets(self):
+        data, _ = self.calendar(graphs=("work", "personal"))
+        self.assertEqual(data["graphs"], ["personal", "work"])
+        self.assertIn("SUMMARY:personal errand", self.unfolded())
+        self.assertIn("CATEGORIES:personal", self.unfolded())
+        # Another widget picks only "work"; this one drops "personal": gone.
+        self.calendar(graphs=("work",), instance="8")
+        data, _ = self.calendar(graphs=("work",), instance="7")
+        self.assertEqual(data["graphs"], ["work"])
+        self.assertNotIn("personal errand", self.unfolded())
+        # Turning it off in one widget keeps the other's graphs.
+        data, calls = self.calendar(graphs=(), enabled=False, instance="7")
+        self.assertEqual(calls, [], "turning off runs no Logseq command")
+        self.assertEqual(data["graphs"], ["work"])
+        self.assertIn("all-day task", self.unfolded())
+        # Off everywhere: the file stays, but empty, so KDE shows nothing.
+        data, _ = self.calendar(graphs=(), enabled=False, instance="8")
+        self.assertEqual(data["graphs"], [])
+        self.assertNotIn("BEGIN:VTODO", self.unfolded())
+
+    def test_calendar_never_turned_on_creates_nothing(self):
+        data, calls = self.calendar(graphs=("work",), enabled=False)
+        self.assertEqual(calls, [])
+        self.assertFalse(os.path.exists(os.path.join(self.data_home, "logseq-db-widget",
+                                                     "logseq-tasks.ics")))
+
+    def test_calendar_rewrites_only_on_change(self):
+        data, _ = self.calendar(FAKE_SERVER="cli")
+        self.assertTrue(data["changed"])
+        data, _ = self.calendar(FAKE_SERVER="cli")
+        self.assertFalse(data["changed"], "same tasks, same file: KDE isn't told to reload")
+
+    def test_calendar_stops_the_process_it_started(self):
+        graphs = tempfile.mkdtemp()
+        os.makedirs(os.path.join(graphs, "personal"))
+        db = os.path.join(graphs, "personal", "db.sqlite")
+        open(db, "w").close()
+        os.utime(db, (time.time() - 3600, time.time() - 3600))
+        # "personal" isn't open anywhere; this widget shows "work".
+        data, calls = self.calendar(graphs=("personal",), LOGSEQ_WIDGET_GRAPHS=graphs)
+        self.assertIn(["list", "task"], calls)
+        self.assertIn(["server", "stop"], calls, "stopped again after reading")
+        # Nothing changed on disk since: not read again, so not started again.
+        data, calls = self.calendar(graphs=("personal",), LOGSEQ_WIDGET_GRAPHS=graphs)
+        self.assertNotIn(["list", "task"], calls)
+        self.assertEqual(data["tasks"], 1, "kept from the snapshot")
+        # The graph changed (sync from another device, say): read again.
+        os.utime(db, None)
+        time.sleep(0.01)
+        data, calls = self.calendar(graphs=("personal",), LOGSEQ_WIDGET_GRAPHS=graphs)
+        self.assertNotIn(["list", "task"], calls, "changed within the grace period")
+
+    def test_calendar_reads_again_after_a_change(self):
+        graphs = tempfile.mkdtemp()
+        os.makedirs(os.path.join(graphs, "personal"))
+        db = os.path.join(graphs, "personal", "db.sqlite")
+        open(db, "w").close()
+        os.utime(db, (time.time() - 3600, time.time() - 3600))
+        self.calendar(graphs=("personal",), LOGSEQ_WIDGET_GRAPHS=graphs)
+        snap = [f for f in os.listdir(os.path.join(self.data_home, "logseq-db-widget", "calendar"))
+                if f.startswith("graph-")][0]
+        path = os.path.join(self.data_home, "logseq-db-widget", "calendar", snap)
+        with open(path) as f:
+            record = json.load(f)
+        record["unchangedUntil"] -= 120  # as if read two minutes earlier
+        with open(path, "w") as f:
+            json.dump(record, f)
+        os.utime(db, None)
+        _data, calls = self.calendar(graphs=("personal",), LOGSEQ_WIDGET_GRAPHS=graphs)
+        self.assertIn(["list", "task"], calls)
+
+    def test_calendar_leaves_running_processes_alone(self):
+        # A process someone else started (or Logseq Desktop's) stays.
+        for owner in ("cli", "electron"):
+            _data, calls = self.calendar(graphs=("personal",), FAKE_SERVER=owner)
+            self.assertIn(["list", "task"], calls, "a running graph is always read")
+            self.assertNotIn(["server", "stop"], calls)
+        # And with Logseq Desktop open, nothing it might use is stopped.
+        _data, calls = self.calendar(graphs=("personal",), LOGSEQ_WIDGET_PROC=fake_proc(DESKTOP))
+        self.assertNotIn(["server", "stop"], calls)
+
+    def test_calendar_own_graph_is_left_to_the_idle_stop(self):
+        _data, calls = self.calendar(graphs=("work",))
+        self.assertIn(["list", "task"], calls)
+        self.assertNotIn(["server", "stop"], calls)
+
+    def test_calendar_failed_graph_keeps_the_rest(self):
+        data, _ = self.calendar(graphs=("work", "personal"))
+        self.assertEqual(data["tasks"], 5)
+        # Now Logseq fails: what was read before stays in the calendar.
+        data_home = self.data_home
+        res, _ = self.call({"op": "calendar", "instance": "7", "enabled": True,
+                            "graphs": ["work", "personal"]}, mode="garbage",
+                           env_extra={"XDG_DATA_HOME": data_home, "FAKE_SERVER": "cli"})
+        self.assertTrue(res["ok"], res)
+        self.assertEqual(sorted(res["data"]["errors"]), ["personal", "work"])
+        self.assertEqual(res["data"]["tasks"], 5)
+
+    def test_calendar_lines_fold_without_splitting_characters(self):
+        line = "SUMMARY:" + "ř" * 100
+        folded = kde_calendar._fold(line)
+        for part in folded.split("\r\n"):
+            self.assertLessEqual(len(part.encode("utf-8")), 75)
+        self.assertEqual(folded.replace("\r\n ", "").rstrip("\r\n"), line)
 
     # --- where your changes are ----------------------------------------------
     def status(self, **env):

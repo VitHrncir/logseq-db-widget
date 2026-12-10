@@ -14,6 +14,7 @@ Covers the widget (io.github.logseqdbwidget):
      configuration (backed up first; Plasma is stopped briefly for this)
   4. uninstalls the widget packages
   5. deletes the widgets' caches, including unpacked AppImages and logs,
+     the calendar file for the KDE calendar (~/.local/share/logseq-db-widget),
      and Plasma's compiled-QML cache, so the next install starts fresh
   6. starts Plasma again
 
@@ -138,6 +139,9 @@ def main():
                        (os.path.join("/usr/share/plasma/plasmoids", w),
                         os.path.join("/usr/local/share/plasma/plasmoids", w)) if os.path.isdir(d)]
     caches = [os.path.join(CACHE, d) for d in CACHE_DIRS if os.path.exists(os.path.join(CACHE, d))]
+    # The calendar file for the KDE calendar, and what the widget keeps for it.
+    if os.path.exists(os.path.join(DATA, "logseq-db-widget")):
+        caches.append(os.path.join(DATA, "logseq-db-widget"))
 
     print("This will:")
     print("  - close database processes and sync sessions the Logseq CLI started")

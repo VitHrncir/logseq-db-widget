@@ -43,6 +43,14 @@ PlasmoidItem {
         active: logseqBackend.backgroundSync
     }
 
+    CalendarKeeper {
+        backend: logseqBackend
+        instanceId: String(Plasmoid.id)
+        syncEnabled: Plasmoid.configuration.calendarSync
+        graphs: Plasmoid.configuration.calendarGraphs || []
+        intervalMinutes: Plasmoid.configuration.refreshMinutes || 5
+    }
+
     fullRepresentation: FullRepresentation {
         backend: logseqBackend
         plasmoidItem: root

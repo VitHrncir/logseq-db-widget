@@ -136,6 +136,7 @@ Window {
     }
     UI.FullRepresentation { anchors.fill: parent; backend: logseqBackend; plasmoidItem: fakeItem }
     UI.SyncKeeper { objectName: "keeper"; backend: logseqBackend; active: false; startDelaySeconds: 1 }
+    UI.CalendarKeeper { objectName: "calendarKeeper"; backend: logseqBackend; instanceId: "ui-test"; startDelaySeconds: 3600 }
 }
 """
 
@@ -155,6 +156,7 @@ class Runner:
         os.environ["LOGSEQ_WIDGET_PROC"] = tempfile.mkdtemp()  # no Logseq Desktop "running"
         os.environ["LOGSEQ_WIDGET_GRAPHS"] = tempfile.mkdtemp()  # no real graph folders
         os.environ["XDG_CACHE_HOME"] = tempfile.mkdtemp()  # nor the real widget's cache
+        os.environ["XDG_DATA_HOME"] = tempfile.mkdtemp()  # nor the real calendar file
         os.environ["FAKE_MODE"] = "normal"
 
         qInstallMessageHandler(self.on_message)
@@ -216,7 +218,7 @@ class Runner:
     def fresh_log(self):
         """Empty the CLI call log and the fake CLI's state (tags, stopped processes)."""
         open(self.log, "w").close()
-        for suffix in (".tags", ".stopped", ".stopped-sync", ".synced"):
+        for suffix in (".tags", ".stopped", ".stopped-sync", ".synced", ".started"):
             if os.path.exists(self.log + suffix):
                 os.remove(self.log + suffix)
 
@@ -1040,6 +1042,44 @@ def main():
         os.environ.pop(k, None)
     r.backend.setProperty("idleSeconds", 120)
     r.backend.setProperty("backgroundIdleSeconds", 5)
+
+    # ---- The KDE calendar ----------------------------------------------------
+    cal = r.find("calendarKeeper")
+    ics = os.path.join(os.environ["XDG_DATA_HOME"], "logseq-db-widget", "logseq-tasks.ics")
+
+    def ics_text():
+        try:
+            with open(ics, encoding="utf-8") as f:
+                return f.read().replace("\r\n ", "")
+        except OSError:
+            return ""
+
+    os.environ["FAKE_MODE"] = "calendar"
+    r.fresh_log()
+    banner = r.find("banner")
+    banner.setProperty("visible", False)
+    cal.setProperty("graphs", ["work", "personal"])
+    settle(1)
+    check("the calendar stays off until it's turned on", not os.path.exists(ics), r.calls())
+    cal.setProperty("syncEnabled", True)
+    settle(4)
+    text = ics_text()
+    check("turned on: tasks with a due date from both graphs are in the calendar file",
+          "SUMMARY:all-day task" in text and "SUMMARY:personal errand" in text, text[:300])
+    check("tasks without a due date are not", "no due date" not in text and text.count("BEGIN:VTODO") == 5,
+          text.count("BEGIN:VTODO"))
+    check("the calendar works quietly", not banner.property("visible"), banner.property("text"))
+    cal.setProperty("graphs", ["personal"])
+    settle(4)
+    text = ics_text()
+    check("a graph unticked in the settings leaves the calendar",
+          "personal errand" in text and "all-day task" not in text, text[:300])
+    r.fresh_log()
+    cal.setProperty("syncEnabled", False)
+    settle(4)
+    check("turned off: the calendar is emptied, without running Logseq",
+          os.path.exists(ics) and "BEGIN:VTODO" not in ics_text() and r.calls() == [], r.calls())
+    os.environ["FAKE_MODE"] = "normal"
 
     for _ in range(20):  # flush any late warnings
         r.app.processEvents()

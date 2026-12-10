@@ -17,6 +17,7 @@ from .blocks import op_append, op_edit, op_remove
 from .tasks import op_task_add, op_task_set, op_tasks
 from .sync import op_sync_status
 from .safeguards import activity_lock, guard_versions
+from .kde_calendar import op_calendar
 from .maintenance import op_maintain
 from .processes import stop_stranded_workers
 
@@ -24,6 +25,7 @@ from .processes import stop_stranded_workers
 OPS = {
     "syncStatus": op_sync_status,
     "maintain": op_maintain,
+    "calendar": op_calendar,
     "info": op_info,
     "graphs": op_graphs,
     "journal": op_journal,
@@ -78,6 +80,12 @@ def main(argv):
             log("done: %s" % (out["data"]["problem"] or "ok"))
             sys.stdout.write(json.dumps(out) + "\n")
             return 0
+        if req.get("op") == "calendar" and not req.get("enabled"):
+            # Turned off: only takes this widget's graphs out of the file.
+            out = {"ok": True, "reqId": req_id, "data": op_calendar(None, req)}
+            log("done")
+            sys.stdout.write(json.dumps(out) + "\n")
+            return 0
         op = OPS.get(req.get("op"))
         if op is None:
             raise HelperError("Unknown operation: %r" % req.get("op"))
@@ -87,8 +95,9 @@ def main(argv):
         # each one would make this request wait 30 seconds and then fail.
         stop_stranded_workers()
         # Held while this request uses the graph, so that another widget
-        # instance's idle stop waits its turn. (Maintenance takes it itself.)
-        in_use = activity_lock(exclusive=False) if req.get("op") != "maintain" else None
+        # instance's idle stop waits its turn. (Maintenance and the calendar
+        # take it themselves.)
+        in_use = activity_lock(exclusive=False) if req.get("op") not in ("maintain", "calendar") else None
         try:
             out = {"ok": True, "reqId": req_id, "data": op(cli, req)}
         finally:

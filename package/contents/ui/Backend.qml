@@ -57,11 +57,12 @@ Item {
     property string _lastSyncProblem: ""
     // Ops that run quietly in the background: no banners, and they don't
     // count as using the widget or keep Logseq's process alive.
-    readonly property var quietOps: ["ping", "prepare", "setup", "maintain", "syncStatus"]
+    readonly property var quietOps: ["ping", "prepare", "setup", "maintain", "syncStatus", "calendar"]
     property string _lastMaintainError: ""
 
-    // Time limits in seconds. "prepare" may unpack the AppImage.
-    property var timeouts: ({ ping: 20, prepare: 900, setup: 300, _default: 180 })
+    // Time limits in seconds. "prepare" may unpack the AppImage; "calendar"
+    // may read several graphs.
+    property var timeouts: ({ ping: 20, prepare: 900, setup: 300, calendar: 900, _default: 180 })
 
     property int pendingCount: 0
     readonly property bool busy: pendingCount > 0

@@ -16,7 +16,7 @@ from .blocks import create_block_with_tags
 # Recycle page with logseq.property/deleted-at set, and `list task` still
 # returns it, so the widget filters recycled tasks out itself.
 TASK_META_QUERY = (
-    "[:find ?e (pull ?e [:logseq.property/deleted-at "
+    "[:find ?e (pull ?e [:block/uuid :logseq.property/deleted-at "
     "{:block/tags [:db/id :db/ident :block/title]} "
     "{:logseq.property/status [:db/id :db/ident :block/title]} "
     "{:logseq.property/priority [:db/id :db/ident :block/title]} "
@@ -56,7 +56,9 @@ def task_meta(cli):
             if all(t["id"] != tag.get("db/id") for t in tags):
                 tags.append({"id": tag.get("db/id"), "title": title})
         tags.sort(key=lambda t: t["title"].lower())
+        uuid = entity.get("block/uuid")
         out[task_id] = {"tags": tags, "recycled": recycled,
+                        "uuid": uuid if isinstance(uuid, str) else None,
                         "status": entity.get("logseq.property/status"),
                         "priority": entity.get("logseq.property/priority")}
     return out
@@ -75,10 +77,10 @@ def tag_summary(tasks):
     return sorted(summary.values(), key=lambda t: t["title"].lower())
 
 
-def op_tasks(cli, req):
+def read_tasks(cli, include_closed):
+    """Every task in the graph, minus deleted ones (and closed ones unless asked)."""
     data = cli.run(["list", "task"])
     items = data.get("items") if isinstance(data, dict) else None
-    include_closed = bool(req.get("includeClosed"))
     meta = task_meta(cli)
     tasks = []
     for item in items or []:
@@ -93,6 +95,7 @@ def op_tasks(cli, req):
             continue
         tasks.append({
             "id": item.get("db/id"),
+            "uuid": info.get("uuid"),
             "title": item.get("block/title") or "",
             "status": status["ident"],
             "statusId": status["id"],
@@ -105,6 +108,11 @@ def op_tasks(cli, req):
             "updatedAt": item.get("block/updated-at") or 0,
             "tags": info.get("tags", []),
         })
+    return tasks
+
+
+def op_tasks(cli, req):
+    tasks = read_tasks(cli, bool(req.get("includeClosed")))
     tasks.sort(key=lambda t: (
         STATUS_SORT.get(t["status"], 5),
         PRIORITY_SORT.get(t["priority"], 4 if t["priorityId"] is not None else 5),

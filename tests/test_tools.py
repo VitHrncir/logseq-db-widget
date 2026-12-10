@@ -272,6 +272,8 @@ class ToolsTest(unittest.TestCase):
         self.assertNotIn("systemctl --user stop plasma-plasmashell.service", self.tool_calls())
 
     def test_purge_removes_everything_but_graphs(self):
+        os.makedirs(os.path.join(self.home, ".local/share/logseq-db-widget/calendar"))
+        open(os.path.join(self.home, ".local/share/logseq-db-widget/logseq-tasks.ics"), "w").close()
         out = self.run_tool(PURGE, "--yes")
         self.assertEqual(out.returncode, 0, out.stdout + out.stderr)
         h = self.home
@@ -284,7 +286,8 @@ class ToolsTest(unittest.TestCase):
         self.assertIn("plugin=io.github.logseqdbwidget-but-not-really", text, "exact id match only")
         self.assertTrue([f for f in os.listdir(os.path.join(h, ".config")) if ".bak-logseq-" in f])
         for path in (".cache/logseq-db-widget", ".cache/plasmashell/qmlcache",
-                     ".local/share/plasma/plasmoids/io.github.logseqdbwidget"):
+                     ".local/share/plasma/plasmoids/io.github.logseqdbwidget",
+                     ".local/share/logseq-db-widget"):
             self.assertFalse(os.path.exists(os.path.join(h, path)), path)
         self.assertTrue(os.path.isdir(os.path.join(h, "logseq/graphs/work")), "graphs survive")
         tools = self.tool_calls()

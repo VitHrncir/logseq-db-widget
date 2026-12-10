@@ -4,7 +4,7 @@ official `logseq` CLI that ships with Logseq Desktop (DB version).
 The widget runs ../logseq_helper.py, which calls main.main(). Each request is
 one operation; the modules, from the bottom up:
 
-    errors, paths, log     the error type, the private cache folder, the log
+    errors, paths, log     the error type, the widget's folders, the log
     processes              this user's running processes (is Logseq Desktop open?)
                            and stopping database processes whose files are gone
     region                 the system's date format (KDE Region & Language)
@@ -18,6 +18,7 @@ one operation; the modules, from the bottom up:
     request                reading a request and checking its fields
     pages, blocks, tasks   reading pages; writing blocks; the TODO list
     sync                   sync state, sync errors, starting sync
+    kde_calendar           tasks with a due date, as a calendar file for KDE
     maintenance            the idle stop, and keeping background sync alive
     main                   running one request and answering with one JSON line
 

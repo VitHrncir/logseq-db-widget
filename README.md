@@ -96,6 +96,10 @@ To try it without adding it anywhere: `plasmoidviewer -a io.github.logseqdbwidge
   - Or a fixed format: `2026-11-18` (ISO), `18.11.2026`, `18/11/2026` or `11/18/2026`.
   - Or **Custom pattern**, a Qt date pattern such as `d. M. yyyy` or `ddd d MMMM`: `d`/`dd` day, `M`/`MM` month number, `MMM`/`MMMM` month name, `yy`/`yyyy` year, `ddd`/`dddd` weekday. Month and weekday names follow the system's date language.
 
+**Calendar**
+
+- **KDE calendar:** show tasks with a due date in KDE's calendar (off by default). Tick the graphs whose tasks you want; see "Tasks in the KDE calendar" below.
+
 **Pages**
 
 - **Page 1 to 6:** the pinned pages. Empty slots are hidden.
@@ -117,6 +121,23 @@ To try it without adding it anywhere: `plasmoidviewer -a io.github.logseqdbwidge
 
   Click the marker to check again. Checking only reads: it never starts Logseq's database process.
 - **Open in Logseq** (the button next to a page title) opens that page in the desktop app through a `logseq://` link.
+
+## Tasks in the KDE calendar
+
+With **Calendar** turned on in the settings, the widget writes every task with a due date (Logseq's Deadline property), from the graphs you tick, to one calendar file: `~/.local/share/logseq-db-widget/logseq-tasks.ics`. Added to KDE once, the tasks show in the clock's calendar, Merkuro Calendar and KOrganizer, as to-dos on their due dates.
+
+- **Only tasks with a due date.** Tasks without one are left out, even if they have a scheduled date. A due date at midnight is a whole-day to-do; one with a time is shown at that time.
+- **Done and canceled tasks stay,** marked as completed or canceled, so calendar apps can show or hide them as you prefer. Deleted tasks are removed.
+- **Each to-do keeps** the task's priority, its graph and tags as categories, and a link that opens the block in Logseq.
+- **One way only.** The file is rewritten from Logseq, so change tasks in Logseq or in the widget. Add the calendar as read-only so KDE doesn't offer edits that would be lost.
+- **When it updates:** at every background refresh, shortly after you change a task in the widget, and when you change the settings. The file is only rewritten when a task changed, and KDE picks the change up on its own.
+- **Several widgets** can each pick graphs; the calendar holds the graphs any of them picked. Turning it off in a widget removes that widget's graphs.
+- **Graphs that aren't open.** A graph that no Logseq process has open is read only after its files changed, and the Logseq process started to read it is stopped again (not while Logseq Desktop is open).
+
+**Setting up KDE (once).** This uses KDE's calendar service, Akonadi. If it isn't installed: `sudo dnf install kdepim-runtime kdepim-addons merkuro`.
+
+1. In Merkuro Calendar (or KOrganizer), add a calendar of the type **iCal Calendar File**. Choose the file above, tick **Read-only**, and leave **Monitor file for changes** on. The file exists once the widget has run with the setting on.
+2. Right-click the clock, open its settings, and on the **Calendar** page turn on **Calendar Events** and tick the new calendar.
 
 ## How it works
 
@@ -180,6 +201,7 @@ One thing the widget can't fully prevent: **if Logseq takes too long to answer**
 - **Each refresh starts the CLI**, which takes a moment. The busy spinner in the header shows when a request is running.
 - **Version coupling.** The DB version and its CLI are still changing. If a Logseq update changes the CLI's output, the widget may need an update too. Always use the launcher Logseq installs. A CLI from a different Logseq version will restart the app's database process when it connects.
 - **Sync.** See "Logseq Sync graphs" above: edits made while Logseq Desktop is closed sync the next time it runs, unless you sign the CLI in.
+- **KDE calendar.** The calendar file follows the iCalendar standard and is checked with an iCalendar parser in the tests, but the setup in Akonadi, Merkuro and the clock hasn't been tested in a live session.
 - **Untested environments.** The QML is tested headlessly against stand-in KDE modules (see below), not inside a live Plasma session. Flatpak installs of Logseq are untested and may not provide `~/.local/bin/logseq`.
 
 ## Troubleshooting
@@ -282,7 +304,7 @@ package/                       the Plasma package
   contents/config/config.qml   settings pages
   contents/code/logseq_helper.py   entry point: the widget runs this for each request
   contents/code/logseq_widget/     the helper's code, one module per job:
-    errors, paths, log             the error type, the private cache folder, the log
+    errors, paths, log             the error type, the widget's folders, the log
     processes                      your running processes (is Logseq Desktop open?)
     region                         the system's date format (Region & Language)
     cli                            running one CLI command safely
@@ -292,7 +314,9 @@ package/                       the Plasma package
     safeguards                     checks that protect your graph and Logseq Desktop
     graph_setup, request           first start and graph choice; reading requests
     pages, blocks, tasks           reading pages; writing blocks; the TODO list
-    sync, maintenance              sync state and start; idle stop and background sync
+    sync                           sync state and start
+    kde_calendar                   tasks with a due date, as a calendar file for KDE
+    maintenance                    idle stop and background sync
     main                           running one request
   contents/ui/main.qml         entry point
   contents/ui/FullRepresentation.qml   tabs, setup flow, refreshing
@@ -301,8 +325,9 @@ package/                       the Plasma package
   contents/ui/BlockPane.qml, BlockDelegate.qml, TaskDelegate.qml, Composer.qml
   contents/ui/Backend.qml      runs the helper, one request at a time
   contents/ui/SyncKeeper.qml   background-sync maintenance on a schedule
+  contents/ui/CalendarKeeper.qml   keeps the KDE calendar file up to date
   contents/ui/logic.js         shared display and link rules
-  contents/ui/configGeneral.qml, configPages.qml
+  contents/ui/configGeneral.qml, configCalendar.qml, configPages.qml
 tests/
   test_helper.py               the helper, against a fake Logseq CLI
   test_tools.py                the scripts in tools/

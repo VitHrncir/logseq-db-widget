@@ -48,6 +48,14 @@
       <label>Tag the TODO list is filtered by: a tag id, -1 for all tags, -2 for untagged.</label>
       <default>-1</default>
     </entry>
+    <entry name="calendarSync" type="Bool">
+      <label>Put tasks with a due date into the KDE calendar (one calendar file).</label>
+      <default>false</default>
+    </entry>
+    <entry name="calendarGraphs" type="StringList">
+      <label>Graphs whose tasks go into the KDE calendar.</label>
+      <default></default>
+    </entry>
     <entry name="lastTab" type="Int">
       <label>Last selected section.</label>
       <default>0</default>
