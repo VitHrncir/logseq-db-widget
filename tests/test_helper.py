@@ -197,16 +197,9 @@ if rest[0] == "query":
             return d
         if mode == "evil":
             ok({"result": [[S, c(71, evil("status"), "a1", S + ".todo")]]})
-        if mode == "backlog":
-            # A priority you added that shares its name with a built-in status.
-            ok({"result": [
-                [S, c(70, "Backlog", "a0", S + ".backlog")],
-                [S, c(71, "Todo", "a1", S + ".todo")],
-                [P, c(81, "Low", "a1", P + ".low")],
-                [P, c(83, "High", "a3", P + ".high")],
-                [P, c(86, "backlog", "a0")],
-            ]})
-        ok({"result": [
+        # Choices a test adds itself: [[property, {db/id, block/title, ...}], ...]
+        extra = json.loads(os.environ.get("FAKE_EXTRA_CHOICES") or "[]")
+        ok({"result": extra + [
             [S, c(74, "Done", "a4", S + ".done", True)],
             [S, c(71, "Todo", "a1", S + ".todo", False)],
             [S, c(75, "Waiting", "a3")],                      # yours: no ident
@@ -601,19 +594,30 @@ class HelperTest(unittest.TestCase):
             self.assertEqual(calls, [], bad)
 
     def test_your_priority_named_like_a_status(self):
-        # A "backlog" priority you added, next to Logseq's Backlog status.
-        res, _ = self.call({"op": "statuses"}, mode="backlog")
+        # The test adds its own priority, named like Logseq's built-in
+        # Backlog status, which the fake graph also gets here. Nothing comes
+        # from a real graph: every answer is the fake CLI's.
+        added = json.dumps([
+            ["logseq.property/status", {"db/id": 70, "block/title": "Backlog", "block/order": "a0",
+                                        "db/ident": "logseq.property/status.backlog"}],
+            ["logseq.property/priority", {"db/id": 86, "block/title": "backlog", "block/order": "a0"}],
+        ])
+        env = {"FAKE_EXTRA_CHOICES": added}
+        res, _ = self.call({"op": "statuses"}, env_extra=env)
         pri = res["data"]["priorities"]
-        self.assertEqual([p["title"] for p in pri], ["backlog", "Low", "High"], "the graph's order")
+        self.assertEqual([p["title"] for p in pri], ["backlog", "Low", "High", "Idea"], "the graph's order")
         backlog = pri[0]
         self.assertEqual((backlog["id"], backlog["ident"], backlog["value"]), (86, None, 86))
         self.assertEqual(res["data"]["statuses"][0]["value"], 70, "the status stays separate")
-        res, calls = self.call({"op": "taskAdd", "text": "Someday", "priority": 86}, mode="backlog")
+        res, calls = self.call({"op": "taskAdd", "text": "Someday", "priority": 86}, env_extra=env)
         self.assertTrue(res["ok"], res)
         self.assertEqual(calls[-1][-1], "{:logseq.property/priority 86}")
-        res, calls = self.call({"op": "taskSet", "id": 3, "priority": 86}, mode="backlog")
+        res, calls = self.call({"op": "taskSet", "id": 3, "priority": 86}, env_extra=env)
         self.assertTrue(res["ok"], res)
         self.assertEqual(calls[-1][-1], "{:logseq.property/priority 86}")
+        # Without the test's addition, there is no such priority.
+        res, _ = self.call({"op": "statuses"})
+        self.assertNotIn("backlog", [p["title"] for p in res["data"]["priorities"]])
 
     def test_choices_that_cant_be_read_are_marked(self):
         res, _ = self.call({"op": "tasks"})
