@@ -130,12 +130,30 @@ def edn_string_vector(values):
     return "[" + " ".join(json.dumps(v, ensure_ascii=False) for v in values) + "]"
 
 
+# Dates come as milliseconds since 1970 (the widget sends local midnight of
+# the day you picked); the CLI takes them as they are.
+DATE_FIELDS = (("deadline", "--deadline"), ("scheduled", "--scheduled"))
+
+
+def date_args(req):
+    args = []
+    for key, flag in DATE_FIELDS:
+        value = req.get(key)
+        if value is None:
+            continue
+        if isinstance(value, bool) or not isinstance(value, (int, float)) or not 0 < value < 2 ** 53:
+            raise HelperError("Invalid %s date." % key)
+        args += [flag, int(value)]
+    return args
+
+
 def op_task_add(cli, req):
     text = require_text(req)
     tags = req.get("tags") or []
     if not isinstance(tags, list) or not all(isinstance(t, str) and t.strip() for t in tags):
         raise HelperError("Invalid tags.")
-    args = ["upsert", "task", "--content", text, "--status", req.get("status") or "todo"]
+    dates = date_args(req)  # reject a bad value before creating anything
+    args = ["upsert", "task", "--content", text, "--status", req.get("status") or "todo"] + dates
     priority = req.get("priority")
     if isinstance(priority, str):
         priority = priority.strip()
@@ -145,7 +163,7 @@ def op_task_add(cli, req):
         # `upsert task` only takes plain --content, so create the block from
         # Markdown (tags work there), then make it a task.
         block_id = create_block_with_tags(cli, text, target_args(cli, req.get("page")))
-        convert = ["upsert", "task", "--id", block_id, "--status", req.get("status") or "todo"]
+        convert = ["upsert", "task", "--id", block_id, "--status", req.get("status") or "todo"] + dates
         try:
             cli.run(convert)
         except HelperError as exc:

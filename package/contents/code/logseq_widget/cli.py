@@ -26,7 +26,7 @@ PRIVATE_ARGS = {"--content", "--query", "--inputs", "--page", "--target-page", "
 # value, whatever it starts with.
 VALUE_FLAGS = {"--output", "--graph", "--timeout-ms", "--content", "--page", "--target-page", "--target-id",
                "--id", "--status", "--priority", "--update-tags", "--query", "--inputs",
-               "--linked-references"}
+               "--linked-references", "--deadline", "--scheduled"}
 
 
 def join_value_flags(args):

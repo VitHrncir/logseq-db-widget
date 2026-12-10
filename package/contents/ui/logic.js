@@ -130,3 +130,53 @@ function logseqUrl(graph, page) {
         url += "?page=" + encodeURIComponent(page);
     return url;
 }
+
+// How a tag is written in a task's text: #tag, or #[[two words]] when the
+// name has spaces or characters a bare tag can't hold.
+function tagMarkup(title) {
+    var name = String(title).replace(/^#/, "").trim();
+    return /^[^\s#\[\]]+$/.test(name) ? "#" + name : "#[[" + name + "]]";
+}
+
+// True if the text already tags the task with this tag.
+function textHasTag(text, title) {
+    var lower = String(text).toLowerCase();
+    var name = String(title).toLowerCase();
+    var bare = "#" + name;
+    var i = lower.indexOf(bare);
+    while (i !== -1) {
+        var before = i === 0 ? " " : lower.charAt(i - 1);
+        var after = lower.charAt(i + bare.length);
+        if (/\s/.test(before) && (after === "" || /[\s,.;:!?]/.test(after)))
+            return true;
+        i = lower.indexOf(bare, i + 1);
+    }
+    return lower.indexOf("#[[" + name + "]]") !== -1;
+}
+
+// The tag picker's list: tags that have tasks, alphabetically, with the tag
+// being viewed first. A query keeps only names containing it.
+function pickerTags(summary, currentId, query) {
+    var q = String(query || "").trim().replace(/^#/, "").toLowerCase();
+    var current = null;
+    var rest = [];
+    for (var i = 0; i < summary.length; ++i) {
+        var t = summary[i];
+        if (!(t.total > 0))
+            continue;
+        if (t.id === currentId)
+            current = t;
+        else
+            rest.push(t);
+    }
+    rest.sort(function (a, b) {
+        var x = a.title.toLowerCase(), y = b.title.toLowerCase();
+        return x.localeCompare(y);
+    });
+    var out = current ? [current].concat(rest) : rest;
+    if (q.length === 0)
+        return out;
+    return out.filter(function (t) {
+        return t.title.toLowerCase().indexOf(q) !== -1;
+    });
+}

@@ -524,6 +524,29 @@ class HelperTest(unittest.TestCase):
         res, _ = self.call({"op": "taskAdd", "text": "x", "page": ""})
         self.assertTrue(res["ok"], res)
 
+    def test_task_add_with_due_date(self):
+        due = int(datetime.datetime(2026, 12, 11).timestamp() * 1000)
+        res, calls = self.call({"op": "taskAdd", "text": "Call mum", "deadline": due})
+        self.assertTrue(res["ok"], res)
+        up = [c for c in calls if "--content" in c][-1]
+        self.assertEqual(up[up.index("--deadline") + 1], str(due))
+        self.assertIn("--deadline=%d" % due, self.parsed[-1]["argv"], "one --flag=value argument")
+        self.assertEqual(self.parsed[-1]["opts"].get("deadline"), str(due), "what the real CLI sees")
+        self.assertNotIn("--scheduled", up)
+
+    def test_task_add_scheduled_with_a_tag_in_the_text(self):
+        day = int(datetime.datetime(2026, 12, 14).timestamp() * 1000)
+        res, calls = self.call({"op": "taskAdd", "text": "Essay #work", "scheduled": day})
+        self.assertTrue(res["ok"], res)
+        convert = [c for c in calls if c[4:7] == ["upsert", "task", "--id"]][-1]
+        self.assertEqual(convert[convert.index("--scheduled") + 1], str(day))
+
+    def test_task_add_rejects_bad_dates(self):
+        for bad in ("tomorrow", -5, True, 2 ** 60):
+            res, calls = self.call({"op": "taskAdd", "text": "Milk", "deadline": bad})
+            self.assertFalse(res["ok"], bad)
+            self.assertFalse([c for c in calls if "upsert" in c], "nothing created")
+
     def test_task_add_rejects_bad_tags(self):
         res, calls = self.call({"op": "taskAdd", "text": "Milk", "tags": [""]})
         self.assertFalse(res["ok"])

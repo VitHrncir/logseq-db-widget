@@ -117,32 +117,52 @@ ColumnLayout {
         });
     }
 
+    // The new task's priority (a choice from todo.priorities), or null.
+    property var newPriority: null
+
     function addTask() {
         var text = newTask.text.trim();
         if (text.length === 0)
             return;
         var params = { text: text, page: targetPage };
-        // With a tag filter active, new tasks get that tag.
-        if (tagFilterTag)
+        // With a tag filter active, new tasks get that tag (unless the text
+        // already has it).
+        if (tagFilterTag && !Logic.textHasTag(text, tagFilterTag.title))
             params.tags = [tagFilterTag.title];
-        if (newPriority.currentValue !== "" && newPriority.currentValue !== undefined)
-            params.priority = newPriority.currentValue;
+        if (newPriority !== null)
+            params.priority = newPriority.value;
+        if (datePicker.selectedDate !== null)
+            params[datePicker.kind] = datePicker.selectedDate.getTime();
         backend.call("taskAdd", params, function (ok) {
             if (ok) {
                 newTask.text = "";
-                newPriority.currentIndex = 0;
+                todo.newPriority = null;
+                datePicker.selectedDate = null;
             }
         });
     }
 
-    // Quick add.
+    // Adds a tag to the new task's text, where it works like a typed one.
+    function insertTag(title) {
+        var text = newTask.text;
+        if (!Logic.textHasTag(text, title)) {
+            var gap = text.length === 0 || /\s$/.test(text) ? "" : " ";
+            newTask.text = text + gap + Logic.tagMarkup(title) + " ";
+        }
+        newTask.forceActiveFocus();
+        newTask.cursorPosition = newTask.text.length;
+    }
+
+    // Quick add: the task, then its date, priority and tags, then add.
     RowLayout {
         Layout.fillWidth: true
+        spacing: 0
 
         PlasmaComponents3.TextField {
             id: newTask
             objectName: "newTask"
             Layout.fillWidth: true
+            Layout.rightMargin: Kirigami.Units.smallSpacing
             clearButtonShown: true
             placeholderText: Logic.plain(todo.tagFilterTag
                              ? (todo.targetPage.length > 0
@@ -154,16 +174,65 @@ ColumnLayout {
             onAccepted: todo.addTask()
         }
 
-        PlasmaComponents3.ComboBox {
-            id: newPriority
-            textRole: "text"
-            valueRole: "value"
-            model: [{ text: i18n("No priority"), value: "" }].concat(todo.priorities.map(function (p) {
-                return { text: Logic.plain(p.title), value: p.value };
-            }))
+        PlasmaComponents3.ToolButton {
+            id: dateButton
+            objectName: "dateButton"
+            icon.name: "view-calendar"
+            readonly property bool hasDate: datePicker.selectedDate !== null
+            display: hasDate ? QQC2.AbstractButton.TextBesideIcon : QQC2.AbstractButton.IconOnly
+            text: !hasDate ? i18n("Set a date")
+                  : datePicker.kind === "scheduled"
+                    ? i18n("Scheduled %1", todo.backend.formatDate(datePicker.selectedDate.getTime()))
+                    : i18n("Due %1", todo.backend.formatDate(datePicker.selectedDate.getTime()))
+            checked: hasDate
+            onClicked: datePicker.open()
+            QQC2.ToolTip.text: hasDate ? text : i18n("Set a due or scheduled date")
+            QQC2.ToolTip.visible: hovered
+
+            DatePickerPopup {
+                id: datePicker
+                backend: todo.backend
+                y: parent.height
+                x: Math.min(0, todo.width - width - dateButton.mapToItem(todo, 0, 0).x)
+            }
         }
 
         PlasmaComponents3.ToolButton {
+            id: priorityButton
+            objectName: "priorityButton"
+            text: todo.newPriority !== null
+                  ? Logic.plain(i18nc("priority button with a priority chosen", "! %1", todo.newPriority.title))
+                  : "!"
+            font.bold: true
+            checked: todo.newPriority !== null
+            onClicked: newPriorityMenu.popup(priorityButton, 0, priorityButton.height)
+            Accessible.name: i18n("Priority")
+            QQC2.ToolTip.text: i18n("Priority")
+            QQC2.ToolTip.visible: hovered
+        }
+
+        PlasmaComponents3.ToolButton {
+            id: tagButton
+            objectName: "tagButton"
+            text: "#"
+            font.bold: true
+            onClicked: tagPicker.open()
+            Accessible.name: i18n("Add a tag")
+            QQC2.ToolTip.text: i18n("Add a tag")
+            QQC2.ToolTip.visible: hovered
+
+            TagPickerPopup {
+                id: tagPicker
+                tags: todo.tagSummary
+                currentTagId: todo.tagFilterId
+                y: parent.height
+                x: Math.min(0, todo.width - width - tagButton.mapToItem(todo, 0, 0).x)
+                onPicked: title => todo.insertTag(title)
+            }
+        }
+
+        PlasmaComponents3.ToolButton {
+            objectName: "addButton"
             icon.name: "list-add"
             display: QQC2.AbstractButton.IconOnly
             text: i18n("Add task")
@@ -275,6 +344,31 @@ ColumnLayout {
             }
             onObjectAdded: (index, object) => statusMenu.insertItem(index, object)
             onObjectRemoved: (index, object) => statusMenu.removeItem(object)
+        }
+    }
+
+    PlasmaComponents3.Menu {
+        id: newPriorityMenu
+
+        Instantiator {
+            model: todo.priorities
+            delegate: PlasmaComponents3.MenuItem {
+                required property var modelData
+                text: Logic.plain(modelData.title)
+                checkable: true
+                checked: todo.newPriority !== null && todo.newPriority.value === modelData.value
+                onTriggered: todo.newPriority = modelData
+            }
+            onObjectAdded: (index, object) => newPriorityMenu.insertItem(index, object)
+            onObjectRemoved: (index, object) => newPriorityMenu.removeItem(object)
+        }
+
+        PlasmaComponents3.MenuSeparator {}
+        PlasmaComponents3.MenuItem {
+            text: i18n("No priority")
+            checkable: true
+            checked: todo.newPriority === null
+            onTriggered: todo.newPriority = null
         }
     }
 

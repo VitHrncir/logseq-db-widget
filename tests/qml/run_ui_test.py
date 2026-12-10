@@ -324,6 +324,91 @@ def main():
           any(c[:3] == ["upsert", "block", "--id"] and c[-2:] == ["--update-tags", '["shopping"]']
               for c in r.calls()), r.calls())
     check("quick add clears the field", r.find("newTask").property("text") == "")
+
+    # The quick-add row: the task, then date, priority, tag and add buttons.
+    row = [r.find(n) for n in ("newTask", "dateButton", "priorityButton", "tagButton", "addButton")]
+    xs = [o.mapToItem(todo, 0, 0).x() if hasattr(o.mapToItem(todo, 0, 0), "x") else o.property("x") for o in row]
+    check("quick add: text field, then calendar, !, # and + buttons", xs == sorted(xs) and len(set(xs)) == 5, xs)
+    check("the ! and # buttons show those symbols",
+          (r.find("priorityButton").property("text"), r.find("tagButton").property("text")) == ("!", "#"))
+    # Tag picker: tags with tasks, alphabetical, the viewed tag first.
+    picker = r.find("tagPicker")
+    todo.setProperty("tagFilterId", -1)
+    r.app.processEvents()
+    check("tag picker lists tags alphabetically",
+          [t["title"] for t in prop(picker, "shownTags")] == ["shopping", "work"], prop(picker, "shownTags"))
+    todo.setProperty("tagFilterId", 50)  # work
+    r.app.processEvents()
+    check("tag picker puts the viewed tag first",
+          [t["title"] for t in prop(picker, "shownTags")] == ["work", "shopping"], prop(picker, "shownTags"))
+    r.invoke(r.find("tagButton"), "click")
+    r.app.processEvents()
+    r.find("tagFilterField").setProperty("text", "sho")
+    r.app.processEvents()
+    check("typing in the tag picker narrows the list",
+          [t["title"] for t in prop(picker, "shownTags")] == ["shopping"], prop(picker, "shownTags"))
+    r.shot("todo-tag-picker")
+    r.invoke(picker, "pick", "shopping")
+    r.app.processEvents()
+    check("a picked tag goes into the task text", r.find("newTask").property("text") == "#shopping ",
+          r.find("newTask").property("text"))
+    r.find("newTask").setProperty("text", "Buy bread")
+    r.invoke(picker, "pick", "two words")
+    r.app.processEvents()
+    check("a tag with spaces is written so Logseq reads it whole",
+          r.find("newTask").property("text") == "Buy bread #[[two words]] ", r.find("newTask").property("text"))
+    r.invoke(picker, "pick", "Two Words")
+    r.app.processEvents()
+    check("a tag already in the text isn't added twice",
+          r.find("newTask").property("text") == "Buy bread #[[two words]] ", r.find("newTask").property("text"))
+    # Date and priority.
+    dp = r.find("datePicker")
+    r.invoke(r.find("dateButton"), "click")
+    r.app.processEvents()
+    check("the date picker opens on this month", dp.property("visible")
+          and prop(dp, "shownMonth") == time.localtime().tm_mon - 1, prop(dp, "shownMonth"))
+    r.shot("todo-date-picker")
+    r.invoke(dp, "chooseInDays", 1)
+    r.app.processEvents()
+    t = time.localtime(time.time() + 86400)
+    tomorrow_ms = int(time.mktime((t.tm_year, t.tm_mon, t.tm_mday, 0, 0, 0, 0, 0, -1)) * 1000)
+    check("picking a day closes the picker and shows the date on the button",
+          not dp.property("visible") and r.find("dateButton").property("text").startswith("Due "),
+          r.find("dateButton").property("text"))
+    todo.setProperty("newPriority", prop(todo, "priorities")[1])  # High
+    r.app.processEvents()
+    check("the ! button shows the chosen priority", r.find("priorityButton").property("text") == "! High",
+          r.find("priorityButton").property("text"))
+    todo.setProperty("tagFilterId", -1)
+    r.find("newTask").setProperty("text", "Dentist")
+    r.fresh_log()
+    r.invoke(todo, "addTask")
+    r.wait_idle()
+    add = [c for c in r.calls() if c[:2] == ["upsert", "task"] and "--content" in c]
+    check("the task is added with its due date",
+          add and add[0][add[0].index("--deadline") + 1] == str(tomorrow_ms), (add, tomorrow_ms))
+    check("and with its priority", any("--update-properties" in c for c in r.calls()), r.calls())
+    check("after adding, text, date and priority are cleared",
+          r.find("newTask").property("text") == "" and dp.property("selectedDate") is None
+          and prop(todo, "newPriority") is None,
+          (r.find("newTask").property("text"), dp.property("selectedDate"), prop(todo, "newPriority")))
+    dp.setProperty("kind", "scheduled")
+    r.invoke(dp, "chooseInDays", 7)
+    r.find("newTask").setProperty("text", "Essay #work")
+    r.fresh_log()
+    r.invoke(todo, "addTask")
+    r.wait_idle()
+    convert = [c for c in r.calls() if c[:3] == ["upsert", "task", "--id"]]
+    check("a scheduled date works with a tag in the text too",
+          convert and "--scheduled" in convert[0] and "--deadline" not in convert[0], r.calls())
+    dp.setProperty("kind", "deadline")
+    todo.setProperty("tagFilterId", 51)  # shopping
+    r.find("newTask").setProperty("text", "Eggs #shopping")
+    r.fresh_log()
+    r.invoke(todo, "addTask")
+    r.wait_idle()
+    check("the viewed tag isn't added again when the text has it",
+          not any("--update-tags" in c for c in r.calls()), r.calls())
     todo.setProperty("tagFilterId", 999)  # a tag that was deleted
     r.invoke(todo, "refresh")
     r.wait_idle()
@@ -331,7 +416,8 @@ def main():
           todo.property("tagFilterId"))
     menus = [m for m in todo.findChildren(QObject) if m.inherits("QQuickMenu")]
     counts = sorted(m.property("count") for m in menus)
-    check("status and priority menus built from the graph's choices", counts == [4, 5], counts)
+    # Statuses (4); priorities plus "No priority", for a task and for a new one (5 each).
+    check("status and priority menus built from the graph's choices", counts == [4, 5, 5], counts)
     r.shot("todo")
 
     # 3. A write refreshes the current view.

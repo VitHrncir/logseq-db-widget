@@ -110,8 +110,14 @@ To try it without adding it anywhere: `plasmoidviewer -a io.github.logseqdbwidge
 - In the Journal and Pages sections, **Enter** adds a block and **Ctrl+Enter** adds a task. The two buttons next to the field do the same.
 - Type `#tag` or `#[[two words]]` in a new block or task to tag it, as in Logseq's editor. A tag that doesn't exist yet is created. If a normal page already has that name, Logseq turns the page into a tag, keeping its content.
 - Hover over a block or task to **edit** or **delete** it. Delete asks for a second click, because it also removes the block's children. Deleting works like it does in Logseq: the node moves to Logseq's Recycle, where you can restore it for 30 days. (The CLI's task list still includes recycled tasks, so the widget filters them out itself.)
+- **Adding a task** in the TODO section: type its name, then use the buttons next to the field before pressing **Enter** or **+**:
+  - **Calendar:** pick a day, as the task's **due date** (the default, and the date that shows in the KDE calendar) or its **scheduled** date. Today, Tomorrow and In a week are one click; the clear button removes the date. Weeks start on the day your region's date format uses.
+  - **!**: the task's priority, from your graph's priorities.
+  - **#**: add a tag. Type a new or existing one and press Enter, or pick one of the tags your tasks already have, listed alphabetically with the tag you're viewing first. The tag goes into the task's text, where you can also type tags yourself.
+
+  The date and priority show on their buttons until the task is added.
 - In the TODO section, the second dropdown filters by tag: pick one of your tags (each shows how many open tasks it has), "No tag" for untagged tasks, or "All tags". Clicking a tag under a task filters by that tag too. While a tag filter is active, tasks you add get that tag, so adding "milk" while filtered to `#shopping` files it there. The widget remembers the filter. Logseq's built-in tags such as `#Task` are not listed.
-- In the TODO section, click a task's status or priority to pick any choice your graph has, including statuses and priorities you added in Logseq (such as "Waiting" or "Idea"). New choices appear at the next refresh. The status filter and the quick-add priority list include them too. Click its priority (or "Set priority" on hover) to change it. Overdue deadlines are shown in red.
+- In the TODO section, click a task's status or priority to pick any choice your graph has, including statuses and priorities you added in Logseq (such as "Waiting" or "Idea"). New choices appear at the next refresh. The status filter and the **!** button for new tasks include them too. Click its priority (or "Set priority" on hover) to change it. Overdue deadlines are shown in red.
 - **The sync marker** at the bottom of the widget tells you where your changes are:
   - **Synced to the cloud** (green): saved and uploaded.
   - **Saved locally, uploading** while changes are on their way up.
@@ -323,6 +329,7 @@ package/                       the Plasma package
   contents/ui/SetupPanel.qml   shown until the CLI and a graph are found
   contents/ui/JournalView.qml, TodoView.qml, PagesView.qml
   contents/ui/BlockPane.qml, BlockDelegate.qml, TaskDelegate.qml, Composer.qml
+  contents/ui/DatePickerPopup.qml, TagPickerPopup.qml   the date and tag pickers for new tasks
   contents/ui/Backend.qml      runs the helper, one request at a time
   contents/ui/SyncKeeper.qml   background-sync maintenance on a schedule
   contents/ui/CalendarKeeper.qml   keeps the KDE calendar file up to date
