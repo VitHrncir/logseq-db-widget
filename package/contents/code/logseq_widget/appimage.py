@@ -3,8 +3,10 @@
 Logseq's own launcher points into a temporary folder that only exists while
 Logseq Desktop runs, so the widget runs the CLI from its own unpacked copy."""
 
+import base64
 import os
 import re
+import shlex
 import shutil
 import subprocess
 import time
@@ -14,9 +16,6 @@ from .paths import cache_root, ensure_private_dir
 from .log import log
 from .processes import folder_in_use
 from .cli import CliCommand
-
-
-LAUNCHER_EXEC_RE = re.compile(r'exec\s+"([^"]+)"\s+"([^"]+)"')
 
 
 APPIMAGE_MOUNT_RE = re.compile(r"^/tmp/\.mount_[^/]+/")
@@ -40,7 +39,15 @@ def default_launcher():
 
 
 def parse_launcher(path):
-    """Return (exe, script) from the launcher Logseq Desktop writes, if it is one."""
+    """Return (exe, script) from the launcher Logseq Desktop writes, if it is one.
+
+    Two formats exist. Before Logseq 2.0.3 the launcher named the CLI script:
+        ELECTRON_RUN_AS_NODE=1 exec "<exe>" "<script>" "$@"
+    From 2.0.3 on it passes a small bootstrap that finds the script itself:
+        ELECTRON_RUN_AS_NODE=1 exec '<exe>' -e '<bootstrap>' -- "$@"
+    For the AppImage, <exe> is the AppImage file in both. The script comes back
+    as None when the launcher uses the one inside the app (the usual case).
+    """
     try:
         with open(path, "r", errors="replace") as f:
             text = f.read(4096)
@@ -48,10 +55,37 @@ def parse_launcher(path):
         return None, None
     if "logseq-cli-managed" not in text:
         return None, None
-    match = LAUNCHER_EXEC_RE.search(text)
+    for line in text.splitlines():
+        try:
+            words = shlex.split(line, comments=True)
+        except ValueError:
+            continue
+        if "exec" not in words:
+            continue
+        rest = words[words.index("exec") + 1:]
+        if not rest:
+            continue
+        exe = os.path.expanduser(rest[0])
+        if len(rest) >= 3 and rest[1] == "-e":
+            return exe, bootstrap_script(rest[2])
+        if len(rest) >= 2 and not rest[1].startswith("-") and rest[1] != "$@":
+            return exe, rest[1]
+        return exe, None
+    return None, None
+
+
+BOOTSTRAP_PATH_RE = re.compile(r"Buffer\.from\('([A-Za-z0-9+/=]+)','base64'\)")
+
+
+def bootstrap_script(bootstrap):
+    """The CLI script a 2.0.3+ launcher's bootstrap loads, or None for the app's own."""
+    match = BOOTSTRAP_PATH_RE.search(bootstrap)
     if not match:
-        return None, None
-    return os.path.expanduser(match.group(1)), match.group(2)
+        return None  # process.resourcesPath/app.asar/js/logseq-cli.js
+    try:
+        return base64.b64decode(match.group(1)).decode("utf-8")
+    except (ValueError, UnicodeDecodeError):
+        return None
 
 
 def is_appimage(path):

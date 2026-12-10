@@ -179,6 +179,24 @@ class ToolsTest(unittest.TestCase):
         out = self.run_tool(SESSIONS, "--list", "--proc", fake_proc())
         self.assertIn("none found", out.stdout)
 
+    def test_never_runs_an_appimage_through_logseqs_launcher(self):
+        # Any database process started that way breaks when the command ends.
+        shutil.rmtree(os.path.join(self.home, ".cache/logseq-db-widget"))
+        appimage = os.path.join(self.home, "Logseq.AppImage")
+        with open(appimage, "w") as f:
+            f.write("#!/bin/sh\necho ran >> \"$FAKE_LOG.appimage\"\n")
+        os.chmod(appimage, 0o755)
+        bindir = os.path.join(self.home, ".local/bin")
+        os.makedirs(bindir, exist_ok=True)
+        launcher = os.path.join(bindir, "logseq")
+        with open(launcher, "w") as f:
+            f.write("#!/usr/bin/env sh\n# logseq-cli-managed\nset -eu\n"
+                    "ELECTRON_RUN_AS_NODE=1 exec '%s' -e 'const cli=1;' -- \"$@\"\n" % appimage)
+        os.chmod(launcher, 0o755)
+        out = self.run_tool(SESSIONS, "--list", "--proc", fake_proc())
+        self.assertIn("none found", out.stdout)
+        self.assertFalse(os.path.exists(self.cli_log + ".appimage"))
+
     def test_set_e2ee_password(self):
         secret = "-starts-with-a-dash"
         out = self.run_tool(SESSIONS, "--set-e2ee-password", "work", "--proc", fake_proc(),

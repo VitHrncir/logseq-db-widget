@@ -33,6 +33,7 @@ import glob
 import json
 import os
 import re
+import shlex
 import signal
 import subprocess
 import sys
@@ -72,15 +73,34 @@ def find_cli(explicit):
         command = cli_from_unpacked(root)
         if command:
             return command, root
-    # 2. Logseq's launcher: works for package installs, and for the AppImage
-    #    only while Logseq Desktop is open (it points into the AppImage's mount).
+    # 2. Logseq's launcher, for package installs only. For the AppImage it
+    #    mounts the AppImage for one command, and a database process started
+    #    from there breaks as soon as that command ends.
     launcher = os.path.expanduser(LAUNCHER)
-    if os.access(launcher, os.X_OK):
-        with open(launcher, errors="replace") as f:
-            match = re.search(r'exec "[^"]+" "([^"]+)"', f.read())
-        if not match or os.path.exists(match.group(1)):
-            return [launcher], launcher
+    if os.access(launcher, os.X_OK) and not launcher_runs_appimage(launcher):
+        return [launcher], launcher
     return None, None
+
+
+def launcher_runs_appimage(launcher):
+    """True if Logseq's launcher starts an AppImage (in either launcher format)."""
+    with open(launcher, errors="replace") as f:
+        text = f.read(4096)
+    for line in text.splitlines():
+        try:
+            words = shlex.split(line, comments=True)
+        except ValueError:
+            continue
+        if "exec" in words and words.index("exec") + 1 < len(words):
+            exe = os.path.expanduser(words[words.index("exec") + 1])
+            if exe.lower().endswith(".appimage"):
+                return True
+            try:
+                with open(exe, "rb") as f:
+                    return f.read(11)[8:11] in (b"AI\x01", b"AI\x02")
+            except OSError:
+                return False
+    return False
 
 
 def cli_revision(command):

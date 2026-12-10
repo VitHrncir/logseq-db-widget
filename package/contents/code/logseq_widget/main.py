@@ -18,6 +18,7 @@ from .tasks import op_task_add, op_task_set, op_tasks
 from .sync import op_sync_status
 from .safeguards import activity_lock, guard_versions
 from .maintenance import op_maintain
+from .processes import stop_stranded_workers
 
 
 OPS = {
@@ -82,6 +83,9 @@ def main(argv):
             raise HelperError("Unknown operation: %r" % req.get("op"))
         cli = Cli(find_cli(req.get("cli"), req.get("appImage")), req.get("graph"))
         guard_versions(cli.command, cli.graph)
+        # Left behind by commands run through Logseq's AppImage launcher;
+        # each one would make this request wait 30 seconds and then fail.
+        stop_stranded_workers()
         # Held while this request uses the graph, so that another widget
         # instance's idle stop waits its turn. (Maintenance takes it itself.)
         in_use = activity_lock(exclusive=False) if req.get("op") != "maintain" else None

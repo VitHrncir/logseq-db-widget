@@ -6,6 +6,7 @@ one operation; the modules, from the bottom up:
 
     errors, paths, log     the error type, the private cache folder, the log
     processes              this user's running processes (is Logseq Desktop open?)
+                           and stopping database processes whose files are gone
     region                 the system's date format (KDE Region & Language)
     cli                    running one CLI command safely and reading its answer
     appimage               finding Logseq's AppImage and unpacking it once

@@ -82,6 +82,7 @@ Sync state words used below: `open` means connected; `closed` means a sync clien
 - **Dates:** in System Settings, Region & Language, set the language to American English and the date format (Time) to another region, such as Czech or German. With "Due dates" on "Like the system", a task's due date should use that region's format (`20.11.26`), not `11/20/26`. Try each fixed format and a custom pattern such as `ddd d MMMM yyyy`; the settings page should preview the custom pattern as you type.
 - **Safety:** a note with an image link must not load the image; a `file://` link must be blocked with a message.
 - **Updating Logseq:** replace the AppImage; the next start should unpack the new version and delete the old copy in `~/.cache/logseq-db-widget`.
+- **Logseq's launcher:** after Logseq Desktop has started once, `grep exec ~/.local/bin/logseq` should name your AppImage, and the widget's log (`helper.log`) should keep showing commands run from `~/.cache/logseq-db-widget/appimage-...`, never `run: /home/.../.local/bin/logseq`.
 
 ## When reporting a problem
 

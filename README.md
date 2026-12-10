@@ -25,7 +25,7 @@ Logseq Desktop installs a small launcher for its command line tool at `~/.local/
 
 So for AppImages, the widget unpacks your Logseq AppImage once into `~/.cache/logseq-db-widget` and runs the CLI from there. It is the identical Logseq build, so its database process matches the one the app uses, and it works whether or not Logseq is open. The first start takes a minute or so, and the copy uses a few hundred MB of disk. When the AppImage file changes (an update), the widget unpacks the new version and deletes the old copy.
 
-The widget finds the AppImage from the launcher Logseq installs. If there's no launcher, it looks for `*logseq*.AppImage` in `~/AppImages`, `~/Applications`, `~/.local/bin`, `~/bin`, `~/Downloads` and `/opt`, but only *suggests* what it finds: unpacking an AppImage runs it, so the widget never runs one you haven't pointed it at. Set **Logseq AppImage** in the settings to use it.
+The widget finds the AppImage from the launcher Logseq installs, in both of its formats (Logseq 2.0.3 changed it). If a database process ever gets started from an AppImage's temporary mount anyway (for example by running `logseq` in a terminal), it stops working once its command ends; the widget finds such processes by their missing files and stops them, so they don't hold up your graph or Logseq Desktop. If there's no launcher, it looks for `*logseq*.AppImage` in `~/AppImages`, `~/Applications`, `~/.local/bin`, `~/bin`, `~/Downloads` and `/opt`, but only *suggests* what it finds: unpacking an AppImage runs it, so the widget never runs one you haven't pointed it at. Set **Logseq AppImage** in the settings to use it.
 
 ## Logseq Sync graphs
 

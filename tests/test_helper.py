@@ -6,6 +6,7 @@ list it receives and answers with JSON in the shapes the real CLI produces
 
 Run:  python3 tests/test_helper.py
 """
+import base64
 import datetime
 import json
 import os
@@ -22,7 +23,7 @@ HELPER = os.path.join(HERE, "..", "package", "contents", "code", "logseq_helper.
 sys.path.insert(0, os.path.dirname(HELPER))
 sys.dont_write_bytecode = True  # no cache files inside the widget's folder
 from logseq_widget import cli as cli_module  # noqa: E402
-from logseq_widget import journal, maintenance, processes, region, safeguards  # noqa: E402
+from logseq_widget import appimage, journal, maintenance, processes, region, safeguards  # noqa: E402
 from logseq_widget import sync as sync_module  # noqa: E402
 
 FAKE_CLI = r'''#!/usr/bin/env python3
@@ -1064,6 +1065,45 @@ class HelperTest(unittest.TestCase):
         self.assertFalse(processes.folder_in_use(folder + "-other", fake_proc(running)))
         self.assertFalse(processes.folder_in_use(folder, EMPTY_PROC))
 
+    def stranded_setup(self, argv0, owner="cli"):
+        """A real process that a fake /proc describes as a database process."""
+        child = subprocess.Popen(["sleep", "60"])
+        self.addCleanup(lambda: (child.kill(), child.wait()))
+        root = tempfile.mkdtemp()
+        d = os.path.join(root, str(child.pid))
+        os.makedirs(d)
+        argv = [argv0, "/tmp/.mount_logseqGone/resources/app.asar/js/db-worker-node.js",
+                "--repo", "logseq_db_work", "--owner-source", owner]
+        with open(os.path.join(d, "cmdline"), "wb") as f:
+            f.write(b"\0".join(a.encode() for a in argv) + b"\0")
+        with open(os.path.join(d, "environ"), "wb") as f:
+            f.write(b"ELECTRON_RUN_AS_NODE=1\0")
+        return child, root
+
+    def test_stranded_database_process_is_stopped(self):
+        # Started through the AppImage launcher; the AppImage's mount is gone.
+        child, proc = self.stranded_setup("/tmp/.mount_logseqGone/logseq")
+        self.assertEqual(processes.stranded_workers(proc), [child.pid])
+        self.assertEqual(processes.stop_stranded_workers(proc), [child.pid])
+        self.assertIsNotNone(child.wait(timeout=5), "stopped")
+
+    def test_working_database_processes_are_left_alone(self):
+        mount = tempfile.mkdtemp(prefix=".mount_logseqLive", dir="/tmp")
+        exe = os.path.join(mount, "logseq")
+        open(exe, "w").close()
+        self.addCleanup(lambda: (os.remove(exe), os.rmdir(mount)))
+        cases = (
+            ("/tmp/.mount_logseqGone/logseq", "electron"),  # Logseq Desktop's own
+            (exe, "cli"),                                   # its mount still exists
+            ("/home/u/.cache/gone/logseq", "cli"),          # not an AppImage mount
+        )
+        for argv0, owner in cases:
+            child, proc = self.stranded_setup(argv0, owner)
+            self.assertEqual(processes.stranded_workers(proc), [], (argv0, owner))
+            self.assertEqual(processes.stop_stranded_workers(proc), [])
+            self.assertIsNone(child.poll(), "still running")
+        self.assertEqual(processes.stranded_workers(fake_proc(DB_WORKER, DESKTOP, RENDERER)), [])
+
     # --- where your changes are ----------------------------------------------
     def status(self, **env):
         res, calls = self.call({"op": "syncStatus"}, env_extra=env)
@@ -1322,6 +1362,70 @@ class AppImageTest(unittest.TestCase):
         res = self.call({"op": "tasks", "graph": "work"})
         self.assertTrue(res["ok"], res)
         self.assertEqual(self.extractions(), 1, "unpacks once, then reuses")
+
+    def write_new_launcher(self, exe, bootstrap=None):
+        """The launcher Logseq 2.0.3 and later write: a bootstrap instead of a script path."""
+        bootstrap = bootstrap or ("const cli=require('node:path').join(process.resourcesPath,"
+                                  "'app.asar','js','logseq-cli.js');process.argv.splice(1,0,cli);"
+                                  "require(cli);")
+        quote = lambda s: "'" + s.replace("'", "'\\''") + "'"
+        path = os.path.join(self.home, ".local", "bin", "logseq")
+        with open(path, "w") as f:
+            f.write('#!/usr/bin/env sh\n# logseq-cli-managed\nset -eu\n'
+                    'ELECTRON_RUN_AS_NODE=1 exec %s -e %s -- "$@"\n' % (quote(exe), quote(bootstrap)))
+        os.chmod(path, 0o755)
+        return path
+
+    def test_new_launcher_format_uses_unpacked_appimage(self):
+        # Running this launcher would mount the AppImage for one command only,
+        # stranding any database process the command starts.
+        self.write_new_launcher(self.appimage)
+        res = self.call({"op": "setup"})
+        self.assertIsNone(res["data"]["problem"], res["data"])
+        self.assertTrue(res["data"]["cliPath"].startswith("appimage:"), res["data"])
+        res = self.call({"op": "tasks", "graph": "work"})
+        self.assertTrue(res["ok"], res)
+        self.assertEqual(self.extractions(), 1)
+
+    def test_new_launcher_format_with_quotes_in_the_path(self):
+        odd = os.path.join(self.home, "Vik's apps", "Logseq.AppImage")
+        os.makedirs(os.path.dirname(odd))
+        self.write_appimage(odd)
+        self.write_new_launcher(odd)
+        res = self.call({"op": "setup"})
+        self.assertIsNone(res["data"]["problem"], res["data"])
+        self.assertIn("Vik's apps", res["data"]["cliPath"])
+
+    def test_new_launcher_format_conflict_check(self):
+        self.write_new_launcher(self.appimage)
+        other = os.path.join(self.home, "elsewhere", "Logseq-old.AppImage")
+        os.makedirs(os.path.dirname(other))
+        self.write_appimage(other)
+        res = self.call({"op": "journal", "appImage": other, "graph": "work"})
+        self.assertEqual(res["code"], "appimage-conflict")
+
+    def test_new_launcher_format_package_install_used_directly(self):
+        exe = os.path.join(self.home, "opt", "logseq")
+        os.makedirs(os.path.dirname(exe))
+        with open(exe, "w") as f:
+            f.write('#!/bin/sh\nexit 0\n')
+        os.chmod(exe, 0o755)
+        os.remove(self.appimage)
+        self.write_new_launcher(exe)
+        res = self.call({"op": "setup"})
+        self.assertTrue(res["data"]["cliPath"].endswith("/.local/bin/logseq"), res["data"])
+        self.assertEqual(self.extractions(), 0)
+
+    def test_parse_launcher_formats(self):
+        old = self.write_launcher("/a/b.AppImage", "/tmp/.mount_x/resources/app.asar/js/logseq-cli.js")
+        self.assertEqual(appimage.parse_launcher(old),
+                         ("/a/b.AppImage", "/tmp/.mount_x/resources/app.asar/js/logseq-cli.js"))
+        new = self.write_new_launcher("/a/b.AppImage")
+        self.assertEqual(appimage.parse_launcher(new), ("/a/b.AppImage", None))
+        dev = "const cli=Buffer.from('%s','base64').toString('utf8');require(cli);" % (
+            base64.b64encode(b"/src/logseq/static/logseq-cli.js").decode())
+        new = self.write_new_launcher("/src/electron", dev)
+        self.assertEqual(appimage.parse_launcher(new), ("/src/electron", "/src/logseq/static/logseq-cli.js"))
 
     def test_launcher_with_tilde_path(self):
         self.write_launcher("~/AppImages/logseq.appimage",
