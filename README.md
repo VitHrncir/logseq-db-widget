@@ -117,7 +117,7 @@ To try it without adding it anywhere: `plasmoidviewer -a io.github.logseqdbwidge
 
   The date and priority show on their buttons until the task is added.
 - In the TODO section, the second dropdown filters by tag: pick one of your tags (each shows how many open tasks it has), "No tag" for untagged tasks, or "All tags". Clicking a tag under a task filters by that tag too. While a tag filter is active, tasks you add get that tag, so adding "milk" while filtered to `#shopping` files it there. The widget remembers the filter. Logseq's built-in tags such as `#Task` are not listed.
-- In the TODO section, click a task's status or priority to pick any choice your graph has, including statuses and priorities you added in Logseq (such as "Waiting" or "Idea"). New choices appear at the next refresh. The status filter and the **!** button for new tasks include them too. Your own priorities (a "backlog" priority, say) sort after Low in the list. If Logseq can't list the choices for a moment, the widget keeps the ones it already had instead of falling back to the built-in ones. Click its priority (or "Set priority" on hover) to change it. Overdue deadlines are shown in red.
+- In the TODO section, click a task's status or priority to pick any choice your graph has, including statuses and priorities you added in Logseq (such as "Waiting" or "Idea"). New choices appear at the next refresh. The status filter and the **!** button for new tasks include them too. Your own priorities (a "backlog" priority, say) sort after Low in the list. If Logseq can't list the choices for a moment, the widget keeps the ones it already had instead of falling back to the built-in ones. Click its priority (or "Set priority" on hover) to change it. Below each task are its status, priority and due date, separated by dots (and its scheduled date, if it has one), then its tags. Click the due date (or "Set due date" on hover) to pick another day in the same calendar as for new tasks; "No date" removes it. Overdue due dates are shown in red.
 - **The sync marker** at the bottom of the widget tells you where your changes are:
   - **Synced to the cloud** (green): saved and uploaded.
   - **Saved locally, uploading** while changes are on their way up.
@@ -329,7 +329,8 @@ package/                       the Plasma package
   contents/ui/SetupPanel.qml   shown until the CLI and a graph are found
   contents/ui/JournalView.qml, TodoView.qml, PagesView.qml
   contents/ui/BlockPane.qml, BlockDelegate.qml, TaskDelegate.qml, Composer.qml
-  contents/ui/DatePickerPopup.qml, TagPickerPopup.qml   the date and tag pickers for new tasks
+  contents/ui/DatePickerPopup.qml, TagPickerPopup.qml   the date picker (new tasks and due dates) and tag picker
+  contents/ui/MetaDot.qml      the dot between a task's status, priority and dates
   contents/ui/Backend.qml      runs the helper, one request at a time
   contents/ui/SyncKeeper.qml   background-sync maintenance on a schedule
   contents/ui/CalendarKeeper.qml   keeps the KDE calendar file up to date

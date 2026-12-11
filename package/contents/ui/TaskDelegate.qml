@@ -6,7 +6,7 @@ import org.kde.kirigami as Kirigami
 import "logic.js" as Logic
 
 // One task in the TODO list. The owning ListView provides `backend`,
-// `openStatusMenu(task)`, `openPriorityMenu(task)`,
+// `openStatusMenu(task)`, `openPriorityMenu(task)`, `openDueDatePicker(task, item)`,
 // `setTagFilter(id)` and a `linkActivated(string)` signal.
 Item {
     id: row
@@ -152,13 +152,20 @@ Item {
                 Keys.onEscapePressed: row.editing = false
             }
 
-            // Status, priority and dates.
+            // Status · priority · due date (· scheduled date), then tags.
+            // Each of the first three opens its own chooser; an unset
+            // priority or due date appears, as a hint, while you hover the task.
+            // Each dot wraps to the next line with what follows it, and is
+            // hidden at the start of a line. (Hidden, not removed: removing it
+            // would change the width, which can move it back to the line
+            // before, again and again.)
             Flow {
                 Layout.fillWidth: true
                 spacing: Kirigami.Units.smallSpacing
 
                 PlasmaComponents3.ToolButton {
                     id: statusButton
+                    objectName: "statusButton"
                     text: Logic.plain(row.modelData.statusTitle || i18n("No status"))
                     font: Kirigami.Theme.smallFont
                     flat: true
@@ -167,28 +174,93 @@ Item {
                     QQC2.ToolTip.visible: hovered
                 }
 
-                PlasmaComponents3.Label {
-                    id: priorityLabel
-                    height: statusButton.height
-                    leftPadding: Kirigami.Units.smallSpacing
-                    rightPadding: Kirigami.Units.smallSpacing
-                    verticalAlignment: Text.AlignVCenter
-                    font: Kirigami.Theme.smallFont
-                    text: row.hasPriority
-                          ? Logic.plain(row.modelData.priorityTitle || row.priorityTitle(row.priority))
-                          : i18n("Set priority")
-                    color: row.hasPriority ? row.priorityColor(row.priority) : Kirigami.Theme.disabledTextColor
-                    opacity: row.hasPriority || hover.hovered ? 1 : 0
-                    QQC2.ToolTip.text: i18n("Change priority")
-                    QQC2.ToolTip.visible: priorityHover.hovered && opacity > 0
+                Row {
+                    id: priorityItem
+                    visible: row.hasPriority || hover.hovered
 
-                    HoverHandler {
-                        id: priorityHover
-                        cursorShape: Qt.PointingHandCursor
+                    MetaDot {
+                        height: statusButton.height
+                        opacity: priorityItem.x > 0 ? 1 : 0
                     }
-                    TapHandler {
-                        enabled: priorityLabel.opacity > 0
-                        onTapped: row.listView.openPriorityMenu(row.modelData)
+
+                    PlasmaComponents3.Label {
+                        id: priorityLabel
+                        objectName: "priorityLabel"
+                        height: statusButton.height
+                        leftPadding: Kirigami.Units.smallSpacing
+                        rightPadding: Kirigami.Units.smallSpacing
+                        verticalAlignment: Text.AlignVCenter
+                        font: Kirigami.Theme.smallFont
+                        text: row.hasPriority
+                              ? Logic.plain(row.modelData.priorityTitle || row.priorityTitle(row.priority))
+                              : i18n("Set priority")
+                        color: row.hasPriority ? row.priorityColor(row.priority) : Kirigami.Theme.disabledTextColor
+                        QQC2.ToolTip.text: i18n("Change priority")
+                        QQC2.ToolTip.visible: priorityHover.hovered
+
+                        HoverHandler {
+                            id: priorityHover
+                            cursorShape: Qt.PointingHandCursor
+                        }
+                        TapHandler {
+                            onTapped: row.listView.openPriorityMenu(row.modelData)
+                        }
+                    }
+                }
+
+                Row {
+                    id: dueItem
+                    readonly property bool hasDue: typeof row.modelData.deadline === "number"
+                    visible: hasDue || hover.hovered
+
+                    MetaDot {
+                        height: statusButton.height
+                        opacity: dueItem.x > 0 ? 1 : 0
+                    }
+
+                    PlasmaComponents3.Label {
+                        id: dueLabel
+                        objectName: "dueLabel"
+                        height: statusButton.height
+                        leftPadding: Kirigami.Units.smallSpacing
+                        rightPadding: Kirigami.Units.smallSpacing
+                        verticalAlignment: Text.AlignVCenter
+                        font: Kirigami.Theme.smallFont
+                        text: dueItem.hasDue ? i18n("Due %1", row.formatDate(row.modelData.deadline))
+                                             : i18n("Set due date")
+                        color: !dueItem.hasDue ? Kirigami.Theme.disabledTextColor
+                               : row.isOverdue(row.modelData.deadline) ? Kirigami.Theme.negativeTextColor
+                               : Kirigami.Theme.textColor
+                        QQC2.ToolTip.text: i18n("Change due date")
+                        QQC2.ToolTip.visible: dueHover.hovered
+
+                        HoverHandler {
+                            id: dueHover
+                            cursorShape: Qt.PointingHandCursor
+                        }
+                        TapHandler {
+                            onTapped: row.listView.openDueDatePicker(row.modelData, dueLabel)
+                        }
+                    }
+                }
+
+                Row {
+                    id: scheduledItem
+                    visible: typeof row.modelData.scheduled === "number"
+
+                    MetaDot {
+                        height: statusButton.height
+                        opacity: scheduledItem.x > 0 ? 1 : 0
+                    }
+
+                    PlasmaComponents3.Label {
+                        height: statusButton.height
+                        leftPadding: Kirigami.Units.smallSpacing
+                        rightPadding: Kirigami.Units.smallSpacing
+                        verticalAlignment: Text.AlignVCenter
+                        font: Kirigami.Theme.smallFont
+                        opacity: 0.8
+                        text: scheduledItem.visible ? i18n("Scheduled %1", row.formatDate(row.modelData.scheduled)) : ""
                     }
                 }
 
@@ -218,25 +290,6 @@ Item {
                             onTapped: row.listView.setTagFilter(tagLabel.modelData.id)
                         }
                     }
-                }
-
-                PlasmaComponents3.Label {
-                    visible: typeof row.modelData.deadline === "number"
-                    height: statusButton.height
-                    verticalAlignment: Text.AlignVCenter
-                    font: Kirigami.Theme.smallFont
-                    text: visible ? i18n("Due %1", row.formatDate(row.modelData.deadline)) : ""
-                    color: visible && row.isOverdue(row.modelData.deadline)
-                           ? Kirigami.Theme.negativeTextColor : Kirigami.Theme.textColor
-                }
-
-                PlasmaComponents3.Label {
-                    visible: typeof row.modelData.scheduled === "number"
-                    height: statusButton.height
-                    verticalAlignment: Text.AlignVCenter
-                    font: Kirigami.Theme.smallFont
-                    opacity: 0.8
-                    text: visible ? i18n("Scheduled %1", row.formatDate(row.modelData.scheduled)) : ""
                 }
             }
         }

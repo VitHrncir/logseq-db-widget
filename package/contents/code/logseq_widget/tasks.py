@@ -200,8 +200,16 @@ def op_task_add(cli, req):
 
 def op_task_set(cli, req):
     block_id = require_id(req)
-    if "status" not in req and "priority" not in req:
+    if "status" not in req and "priority" not in req and "deadline" not in req:
         raise HelperError("Nothing to change.")
+    if "deadline" in req:
+        # A due date (ms, local midnight of the day picked), or null to remove it.
+        if req["deadline"] is None:
+            cli.run(["upsert", "task", "--id", block_id, "--no-deadline"])
+        else:
+            cli.run(["upsert", "task", "--id", block_id] + date_args({"deadline": req["deadline"]}))
+        if "status" not in req and "priority" not in req:
+            return {}
     status, priority = req.get("status"), req.get("priority")
     if "status" in req and status in (None, ""):
         cli.run(["upsert", "task", "--id", block_id, "--no-status"])

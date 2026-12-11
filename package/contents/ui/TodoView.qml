@@ -305,6 +305,16 @@ ColumnLayout {
                     priorityMenu.task = task;
                     priorityMenu.popup();
                 }
+                // Opens the date picker under the clicked due date.
+                function openDueDatePicker(task, item) {
+                    var pos = item.mapToItem(todo, 0, item.height);
+                    dueDatePicker.task = task;
+                    dueDatePicker.selectedDate = typeof task.deadline === "number"
+                                                 ? new Date(task.deadline) : null;
+                    dueDatePicker.x = pos.x;
+                    dueDatePicker.y = pos.y;
+                    dueDatePicker.open();
+                }
 
                 clip: true
                 boundsBehavior: Flickable.StopAtBounds
@@ -374,6 +384,20 @@ ColumnLayout {
             checkable: true
             checked: todo.newPriority === null
             onTriggered: todo.newPriority = null
+        }
+    }
+
+    // Changing a task's due date. "No date" removes it.
+    DatePickerPopup {
+        id: dueDatePicker
+        objectName: "dueDatePicker"
+        property var task: null
+        backend: todo.backend
+        showKind: false
+        onPicked: date => {
+            if (task === null)
+                return;
+            todo.backend.call("taskSet", { id: task.id, deadline: date === null ? null : date.getTime() });
         }
     }
 

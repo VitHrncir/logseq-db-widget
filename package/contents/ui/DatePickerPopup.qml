@@ -4,8 +4,8 @@ import QtQuick.Layouts
 import org.kde.plasma.components as PlasmaComponents3
 import org.kde.kirigami as Kirigami
 
-// Picks the day for a new task, and whether it's the task's due date or its
-// scheduled date. Weeks start on the day your region's date format uses.
+// Picks a day: for a new task, its due or scheduled date; for an existing
+// task, its due date. Weeks start on the day your region's date format uses.
 QQC2.Popup {
     id: picker
     objectName: "datePicker"
@@ -15,6 +15,11 @@ QQC2.Popup {
     property var selectedDate: null
     // "deadline" (shown as "Due") or "scheduled".
     property string kind: "deadline"
+    // Offer the Due/Scheduled choice (off when changing a task's due date).
+    property bool showKind: true
+
+    // A day was picked (a Date), or the date was cleared (null).
+    signal picked(var date)
 
     property int shownYear: new Date().getFullYear()
     property int shownMonth: new Date().getMonth()
@@ -38,6 +43,7 @@ QQC2.Popup {
     function choose(date) {
         selectedDate = startOfDay(date);
         close();
+        picked(selectedDate);
     }
 
     function chooseInDays(days) {
@@ -48,6 +54,7 @@ QQC2.Popup {
     function clear() {
         selectedDate = null;
         close();
+        picked(null);
     }
 
     function showMonth(offset) {
@@ -78,6 +85,7 @@ QQC2.Popup {
 
         RowLayout {
             Layout.alignment: Qt.AlignHCenter
+            visible: picker.showKind
 
             QQC2.RadioButton {
                 objectName: "kindDue"

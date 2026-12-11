@@ -545,6 +545,24 @@ class HelperTest(unittest.TestCase):
         convert = [c for c in calls if c[4:7] == ["upsert", "task", "--id"]][-1]
         self.assertEqual(convert[convert.index("--scheduled") + 1], str(day))
 
+    def test_task_set_due_date(self):
+        due = int(datetime.datetime(2026, 12, 18).timestamp() * 1000)
+        res, calls = self.call({"op": "taskSet", "id": 3, "deadline": due})
+        self.assertTrue(res["ok"], res)
+        self.assertEqual(calls[-1][4:], ["upsert", "task", "--id", "3", "--deadline", str(due)])
+        self.assertEqual(len([c for c in calls if "upsert" in c]), 1, "nothing else changed")
+
+    def test_task_set_removes_due_date(self):
+        res, calls = self.call({"op": "taskSet", "id": 3, "deadline": None})
+        self.assertTrue(res["ok"], res)
+        self.assertEqual(calls[-1][4:], ["upsert", "task", "--id", "3", "--no-deadline"])
+
+    def test_task_set_rejects_bad_due_dates(self):
+        for bad in ("friday", True, -1):
+            res, calls = self.call({"op": "taskSet", "id": 3, "deadline": bad})
+            self.assertFalse(res["ok"], bad)
+            self.assertFalse([c for c in calls if "upsert" in c])
+
     def test_task_add_rejects_bad_dates(self):
         for bad in ("tomorrow", -5, True, 2 ** 60):
             res, calls = self.call({"op": "taskAdd", "text": "Milk", "deadline": bad})

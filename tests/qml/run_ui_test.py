@@ -970,6 +970,84 @@ def main():
     expected = "Due 20 " + QLocale("cs_CZ").toString(QDate(2026, 11, 20), "MMMM") + " 2026"
     check("custom month names follow the system (cs_CZ)", expected in due_texts(), (expected, due_texts()))
     r.shot("dates-custom")
+
+    # The row reads: status · priority · due date · scheduled date, then tags.
+    from PySide6.QtCore import QPoint, QPointF, Qt
+    from PySide6.QtTest import QTest
+    r.backend.setProperty("dateFormat", "iso")
+    r.app.processEvents()
+    def row_parts():
+        for _ in range(10):  # let the row lay itself out again
+            r.app.processEvents()
+            time.sleep(0.02)
+        named, dots = {}, []
+        for o in visual_items(todo):
+            if o.objectName() in ("statusButton", "priorityLabel", "dueLabel"):
+                named[o.objectName()] = o
+            elif o.property("text") == "\u00b7" and o.isVisible() and o.property("opacity") > 0:
+                dots.append(o)
+        return named, dots
+    named, dots = row_parts()
+    check("an unset priority is hidden until you hover the task",
+          not named["priorityLabel"].isVisible() and named["dueLabel"].isVisible(),
+          (named["priorityLabel"].isVisible(), named["dueLabel"].isVisible()))
+    # Hovering the task shows the "Set priority" hint in its place.
+    window = named["dueLabel"].window()
+    status_centre = named["statusButton"].mapToScene(QPointF(5, 5))
+    QTest.mouseMove(window, QPoint(int(status_centre.x()), int(status_centre.y())))
+    named, dots = row_parts()
+    check("hovering the task shows the priority hint", named["priorityLabel"].isVisible()
+          and named["priorityLabel"].property("text") == "Set priority", named["priorityLabel"].property("text"))
+    xs = lambda o: o.mapToItem(todo, QPointF(0, 0)).x()
+    status_x, priority_x, due_x = (xs(named[n]) for n in ("statusButton", "priorityLabel", "dueLabel"))
+    dot_xs = sorted(xs(d) for d in dots)
+    check("status, priority and due date in that order",
+          status_x < priority_x < due_x, (status_x, priority_x, due_x))
+    check("dots separate status, priority and due date",
+          len(dot_xs) >= 2 and status_x < dot_xs[0] < priority_x < dot_xs[1] < due_x, (dot_xs, priority_x, due_x))
+    # Clicking the due date opens the date picker; picking a day changes it.
+    due_label = named["dueLabel"]
+    centre = due_label.mapToScene(QPointF(due_label.width() / 2, due_label.height() / 2))
+    QTest.mouseClick(window, Qt.LeftButton, Qt.NoModifier, QPoint(int(centre.x()), int(centre.y())))
+    r.app.processEvents()
+    picker = r.find("dueDatePicker")
+    check("clicking the due date opens the date picker", picker.property("visible"))
+    check("on the task's current due date, without the due/scheduled choice",
+          picker.property("selectedDate").toString("yyyy-MM-dd") == "2026-11-20"
+          and prop(picker, "shownMonth") == 10 and not prop(picker, "showKind"),
+          (picker.property("selectedDate"), prop(picker, "shownMonth")))
+    r.shot("todo-due-date-picker")
+    r.fresh_log()
+    r.invoke(picker, "chooseInDays", 1)
+    r.wait_idle()
+    t = time.localtime(time.time() + 86400)
+    tomorrow_ms = int(time.mktime((t.tm_year, t.tm_mon, t.tm_mday, 0, 0, 0, 0, 0, -1)) * 1000)
+    check("picking a day sets the task's due date",
+          ["upsert", "task", "--id", "7", "--deadline", str(tomorrow_ms)] in r.calls(), r.calls())
+    check("and the list refreshes afterwards", any(c[:2] == ["list", "task"] for c in r.calls()), r.calls())
+    r.fresh_log()
+    QTest.mouseClick(window, Qt.LeftButton, Qt.NoModifier, QPoint(int(centre.x()), int(centre.y())))
+    r.app.processEvents()
+    r.invoke(picker, "clear")
+    r.wait_idle()
+    check("\"No date\" removes the due date",
+          ["upsert", "task", "--id", "7", "--no-deadline"] in r.calls(), r.calls())
+    check("the quick-add date picker still offers due or scheduled",
+          prop(r.find("datePicker"), "showKind"))
+    # At any width the row settles: a dot hidden at the start of a line must
+    # not change the row's width (it could bounce between lines for ever).
+    QTest.mouseMove(window, QPoint(int(status_centre.x()), int(status_centre.y())))
+    original_width = window.width()
+    slowest = 0.0
+    for width in range(220, original_width + 1, 3):
+        window.setWidth(width)
+        started = time.time()
+        for _ in range(3):
+            r.app.processEvents()
+        slowest = max(slowest, time.time() - started)
+    window.setWidth(original_width)
+    r.app.processEvents()
+    check("the task row settles at every width", slowest < 1.0, slowest)
     # Setup takes the date locale from the helper (KDE's Region & Language file).
     kde_config = tempfile.mkdtemp()
     with open(os.path.join(kde_config, "plasma-localerc"), "w") as f:
