@@ -153,8 +153,9 @@ Item {
             }
 
             // Status · priority · due date (· scheduled date), then tags.
-            // Each of the first three opens its own chooser; an unset
-            // priority or due date appears, as a hint, while you hover the task.
+            // Each of the first three opens its own chooser. An unset priority
+            // or due date always shows as "Set priority" / "Set due date", so
+            // nothing moves when the pointer passes over the task.
             // Each dot wraps to the next line with what follows it, and is
             // hidden at the start of a line. (Hidden, not removed: removing it
             // would change the width, which can move it back to the line
@@ -176,7 +177,6 @@ Item {
 
                 Row {
                     id: priorityItem
-                    visible: row.hasPriority || hover.hovered
 
                     MetaDot {
                         height: statusButton.height
@@ -211,7 +211,6 @@ Item {
                 Row {
                     id: dueItem
                     readonly property bool hasDue: typeof row.modelData.deadline === "number"
-                    visible: hasDue || hover.hovered
 
                     MetaDot {
                         height: statusButton.height

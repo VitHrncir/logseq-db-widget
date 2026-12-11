@@ -438,6 +438,14 @@ def main():
     # Statuses (4); priorities plus "No priority", for a task and for a new one (5 each).
     check("status and priority menus built from the graph's choices", counts == [4, 5, 5], counts)
     r.shot("todo")
+    def visual_texts(item):
+        out = [item.property("text")] if isinstance(item.property("text"), str) and item.isVisible() else []
+        for child in item.childItems():
+            out += visual_texts(child)
+        return out
+    texts = visual_texts(todo)
+    check("tasks without a due date always show \"Set due date\"",
+          texts.count("Set due date") == len(prop(todo, "visibleTasks")) == 3, texts.count("Set due date"))
 
     # 3. A write refreshes the current view.
     before = sum(1 for c in r.calls() if c[:2] == ["list", "task"])
@@ -988,16 +996,17 @@ def main():
                 dots.append(o)
         return named, dots
     named, dots = row_parts()
-    check("an unset priority is hidden until you hover the task",
-          not named["priorityLabel"].isVisible() and named["dueLabel"].isVisible(),
-          (named["priorityLabel"].isVisible(), named["dueLabel"].isVisible()))
-    # Hovering the task shows the "Set priority" hint in its place.
+    check("an unset priority always shows as \"Set priority\"", named["priorityLabel"].isVisible()
+          and named["priorityLabel"].property("text") == "Set priority", named["priorityLabel"].property("text"))
+    xs = lambda o: o.mapToItem(todo, QPointF(0, 0)).x()
+    before = [xs(named[n]) for n in ("statusButton", "priorityLabel", "dueLabel")]
+    # Moving the pointer onto the task moves nothing.
     window = named["dueLabel"].window()
     status_centre = named["statusButton"].mapToScene(QPointF(5, 5))
     QTest.mouseMove(window, QPoint(int(status_centre.x()), int(status_centre.y())))
     named, dots = row_parts()
-    check("hovering the task shows the priority hint", named["priorityLabel"].isVisible()
-          and named["priorityLabel"].property("text") == "Set priority", named["priorityLabel"].property("text"))
+    after = [xs(named[n]) for n in ("statusButton", "priorityLabel", "dueLabel")]
+    check("hovering a task moves nothing in its details", before == after, (before, after))
     xs = lambda o: o.mapToItem(todo, QPointF(0, 0)).x()
     status_x, priority_x, due_x = (xs(named[n]) for n in ("statusButton", "priorityLabel", "dueLabel"))
     dot_xs = sorted(xs(d) for d in dots)
