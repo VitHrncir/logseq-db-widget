@@ -300,6 +300,12 @@ if cmd == ["upsert", "block"] and "--blocks" in rest:
                   "message": "tag not found: " + name, "hint": "create it with upsert tag"}}))
             sys.exit(1)
     ok({"result": [999, 1000]})
+if cmd == ["upsert", "block"] and "--update-tags" in rest:
+    # Like the real CLI: only existing tags, and the error doesn't say which.
+    names = [json.loads('"%s"' % n) for n in
+             re.findall(r'"((?:[^"\\]|\\.)*)"', rest[rest.index("--update-tags") + 1])]
+    if any(n.lower() not in known_tags() for n in names) or mode == "tagloop":
+        err("tag-not-found", "tag not found")
 if cmd == ["upsert", "task"] and "--id" in rest and mode == "taskfail":
     err("invalid-options", "cannot convert")
 STOPPED = os.environ["FAKE_LOG"] + ".stopped"
@@ -542,8 +548,10 @@ class HelperTest(unittest.TestCase):
         day = int(datetime.datetime(2026, 12, 14).timestamp() * 1000)
         res, calls = self.call({"op": "taskAdd", "text": "Essay #work", "scheduled": day})
         self.assertTrue(res["ok"], res)
-        convert = [c for c in calls if c[4:7] == ["upsert", "task", "--id"]][-1]
-        self.assertEqual(convert[convert.index("--scheduled") + 1], str(day))
+        task = [c for c in calls if "--content" in c][-1]
+        self.assertEqual(task[task.index("--content") + 1], "Essay")
+        self.assertEqual(task[task.index("--scheduled") + 1], str(day))
+        self.assertEqual(calls[-1][-2:], ["--update-tags", '["work"]'])
 
     def test_task_set_due_date(self):
         due = int(datetime.datetime(2026, 12, 18).timestamp() * 1000)
@@ -722,21 +730,54 @@ class HelperTest(unittest.TestCase):
         res, calls = self.call({"op": "taskAdd", "text": "Read chapter 3 #University",
                                 "priority": "high"})
         self.assertTrue(res["ok"], res)
-        self.assertFalse(any(c[4:6] == ["upsert", "task"] and "--content" in c for c in calls),
-                         "the plain-text task path must not be used")
-        convert = [c[4:] for c in calls if c[4:6] == ["upsert", "task"]]
-        self.assertEqual(convert, [["upsert", "task", "--id", "999", "--status", "todo"]])
-        self.assertEqual(calls[-1][-1], "{:logseq.property/priority :logseq.property/priority.high}")
+        writes = [c[4:] for c in calls if "upsert" in c]
+        self.assertEqual(writes[0][:6], ["upsert", "task", "--content", "Read chapter 3", "--status", "todo"],
+                         "the tag is not left in the text")
+        self.assertNotIn("--blocks", [a for c in calls for a in c])
+        self.assertIn(["upsert", "tag", "--name", "University"], writes, "a new tag is created")
+        self.assertEqual(writes[-1], ["upsert", "block", "--id", "999", "--update-tags", '["University"]'])
+        self.assertIn("{:logseq.property/priority :logseq.property/priority.high}", [a for c in calls for a in c])
+
+    def test_task_inline_tag_with_symbols(self):
+        res, calls = self.call({"op": "taskAdd", "text": "Find a connector that can carry 100A #R&D"})
+        self.assertTrue(res["ok"], res)
+        task = [c for c in calls if "--content" in c][0]
+        self.assertEqual(task[task.index("--content") + 1], "Find a connector that can carry 100A")
+        self.assertEqual(calls[-1][-2:], ["--update-tags", '["R&D"]'])
+
+    def test_task_with_existing_inline_tags_tags_in_one_step(self):
+        res, calls = self.call({"op": "taskAdd", "text": "Buy #shopping milk #work."})
+        self.assertTrue(res["ok"], res)
+        task = [c for c in calls if "--content" in c][0]
+        self.assertEqual(task[task.index("--content") + 1], "Buy milk.")
+        tagging = [c[4:] for c in calls if "--update-tags" in c]
+        self.assertEqual(tagging, [["upsert", "block", "--id", "999", "--update-tags", '["shopping" "work"]']])
+        self.assertFalse(any(c[4:6] == ["upsert", "tag"] for c in calls))
 
     def test_task_with_inline_tag_and_filter_tag(self):
-        res, calls = self.call({"op": "taskAdd", "text": "Milk #shopping", "tags": ["work"]})
+        res, calls = self.call({"op": "taskAdd", "text": "Milk #Shopping", "tags": ["work", "shopping"]})
         self.assertTrue(res["ok"], res)
-        self.assertEqual(calls[-1][4:], ["upsert", "block", "--id", "999", "--update-tags", '["work"]'])
+        self.assertEqual(calls[-1][4:], ["upsert", "block", "--id", "999", "--update-tags",
+                                         '["Shopping" "work"]'], "each tag once")
 
-    def test_task_conversion_failure_is_reported(self):
-        res, _ = self.call({"op": "taskAdd", "text": "x #work"}, mode="taskfail")
+    def test_task_that_is_only_tags_is_refused(self):
+        res, calls = self.call({"op": "taskAdd", "text": "#work #[[Big Project]]"})
         self.assertFalse(res["ok"])
-        self.assertIn("making it a task failed", res["error"])
+        self.assertIn("besides its tags", res["error"])
+        self.assertFalse([c for c in calls if "upsert" in c])
+
+    def test_task_tagging_failure_is_reported(self):
+        res, calls = self.call({"op": "taskAdd", "text": "x #Stubborn"}, mode="tagloop")
+        self.assertFalse(res["ok"])
+        self.assertIn("tagging it failed", res["error"])
+        self.assertEqual(sum(c[4:6] == ["upsert", "tag"] for c in calls), 1, "no loop")
+
+    def test_split_inline_tags(self):
+        from logseq_widget.tasks import split_inline_tags
+        self.assertEqual(split_inline_tags("Plan #[[Big Project]] for #Q4, today"),
+                         ("Plan for, today", ["Big Project", "Q4"]))
+        self.assertEqual(split_inline_tags("issue # 4 and C#"), ("issue # 4 and C#", []),
+                         "a lone # or one inside a word isn't a tag")
 
     def test_remove_uses_block_subcommand(self):
         res, calls = self.call({"op": "remove", "id": 5})

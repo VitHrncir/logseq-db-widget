@@ -108,12 +108,12 @@ To try it without adding it anywhere: `plasmoidviewer -a io.github.logseqdbwidge
 ## Using it
 
 - In the Journal and Pages sections, **Enter** adds a block and **Ctrl+Enter** adds a task. The two buttons next to the field do the same.
-- Type `#tag` or `#[[two words]]` in a new block or task to tag it, as in Logseq's editor. A tag that doesn't exist yet is created. If a normal page already has that name, Logseq turns the page into a tag, keeping its content.
+- Type `#tag` or `#[[two words]]` in a new block or task to tag it. A tag that doesn't exist yet is created. If a normal page already has that name, Logseq turns the page into a tag, keeping its content. In a journal block the tag stays in the text, as in Logseq's editor. In a new task it's taken out of the text and becomes only a tag: "Find a 100A connector #R&D" becomes the task "Find a 100A connector" tagged R&D. Punctuation right after a tag stays in the text ("#work." tags work and keeps the full stop); a task made only of tags is refused.
 - Hover over a block or task to **edit** or **delete** it. Delete asks for a second click, because it also removes the block's children. Deleting works like it does in Logseq: the node moves to Logseq's Recycle, where you can restore it for 30 days. (The CLI's task list still includes recycled tasks, so the widget filters them out itself.)
 - **Adding a task** in the TODO section: type its name, then use the buttons next to the field before pressing **Enter** or **+**:
   - **Calendar:** pick a day, as the task's **due date** (the default, and the date that shows in the KDE calendar) or its **scheduled** date. Today, Tomorrow and In a week are one click; the clear button removes the date. Weeks start on the day your region's date format uses.
   - **!**: the task's priority, from your graph's priorities.
-  - **#**: add a tag. Type a new or existing one and press Enter, or pick one of the tags your tasks already have, listed alphabetically with the tag you're viewing first. The tag goes into the task's text, where you can also type tags yourself.
+  - **#**: add a tag. Type a new or existing one and press Enter, or pick one of the tags your tasks already have, listed alphabetically with the tag you're viewing first. The tag goes into the field as `#tag`, where you can also type tags yourself; either way the added task gets it as a tag, not as text.
 
   The date and priority show on their buttons until the task is added.
 - In the TODO section, the second dropdown filters by tag: pick one of your tags (each shows how many open tasks it has), "No tag" for untagged tasks, or "All tags". Clicking a tag under a task filters by that tag too. While a tag filter is active, tasks you add get that tag, so adding "milk" while filtered to `#shopping` files it there. The widget remembers the filter. Logseq's built-in tags such as `#Task` are not listed.

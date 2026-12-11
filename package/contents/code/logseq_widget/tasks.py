@@ -1,14 +1,15 @@
 """The TODO list: listing, filtering, adding and updating tasks."""
 
 import json
+import re
 
 from .errors import HelperError
 from .log import log
 from .entities import ident_of, PRIORITY_PREFIX
-from .journal import target_args, task_target_args
+from .journal import task_target_args
 from .choices import choice_edn, choice_fields, CLOSED_STATUSES, load_choices, PRIORITY_SORT, set_choices, STATUS_SORT
 from .request import require_id, require_text
-from .blocks import create_block_with_tags
+from .blocks import MAX_NEW_TAGS
 
 
 # Per task: its tags, and whether it (or the page it's on) is in Logseq's
@@ -147,52 +148,108 @@ def date_args(req):
     return args
 
 
+# A #tag in a new task's text: #word or #[[several words]], at the start or
+# after a space. Sentence punctuation right after a tag ("#work.") isn't
+# part of it.
+INLINE_TAG_RE = re.compile(r"(?<!\S)#(?:\[\[([^\]]+)\]\]|([^\s#\[\]]+))")
+TAG_TRAILING_PUNCTUATION = ".,;:!?"
+
+
+def split_inline_tags(text):
+    """(text without its #tags, [tag names]), so a task's tags are tags only,
+    not also words in its title."""
+    found = []
+
+    def take(match):
+        name, trail = match.group(1), ""
+        if name is None:
+            word = match.group(2)
+            name = word.rstrip(TAG_TRAILING_PUNCTUATION)
+            trail = word[len(name):]
+        name = name.strip()
+        if not name:
+            return match.group(0)  # "#" or "#!" alone: just text
+        found.append(name)
+        return trail
+
+    lines = []
+    for line in INLINE_TAG_RE.sub(take, text).split("\n"):
+        line = re.sub(r"[ \t]{2,}", " ", line)
+        line = re.sub(r" ([.,;:!?])", r"\1", line)  # "Buy milk ." -> "Buy milk."
+        lines.append(line.strip())
+    return "\n".join(lines).strip(), found
+
+
+def unique_names(names):
+    seen, out = set(), []
+    for name in names:
+        if name.lower() not in seen:
+            seen.add(name.lower())
+            out.append(name)
+    return out
+
+
+def tag_block(cli, block_id, tags):
+    """Attach tags to a block, creating any that don't exist yet.
+
+    --update-tags only takes existing tags and doesn't say which one is
+    missing, so after a "tag not found" each tag is tried on its own, and a
+    missing one is created first."""
+    try:
+        cli.run(["upsert", "block", "--id", block_id, "--update-tags", edn_string_vector(tags)])
+        return
+    except HelperError as exc:
+        if exc.code != "tag-not-found":
+            raise
+    created = 0
+    for tag in tags:
+        if len(tags) > 1:  # with one tag, that one is the missing one
+            try:
+                cli.run(["upsert", "block", "--id", block_id, "--update-tags", edn_string_vector([tag])])
+                continue
+            except HelperError as exc:
+                if exc.code != "tag-not-found":
+                    raise
+        if created >= MAX_NEW_TAGS:
+            raise HelperError("Too many new tags at once.")
+        cli.run(["upsert", "tag", "--name", tag])
+        created += 1
+        log("created a tag for a new task")
+        cli.run(["upsert", "block", "--id", block_id, "--update-tags", edn_string_vector([tag])])
+
+
 def op_task_add(cli, req):
     text = require_text(req)
     tags = req.get("tags") or []
     if not isinstance(tags, list) or not all(isinstance(t, str) and t.strip() for t in tags):
         raise HelperError("Invalid tags.")
+    # #tags typed in the text become the task's tags, and leave the text.
+    text, inline = split_inline_tags(text)
+    if not text:
+        raise HelperError("The task needs some text besides its tags.")
+    tags = unique_names(inline + [t.strip() for t in tags])
     dates = date_args(req)  # reject a bad value before creating anything
-    args = ["upsert", "task", "--content", text, "--status", req.get("status") or "todo"] + dates
     priority = req.get("priority")
     if isinstance(priority, str):
         priority = priority.strip()
     if priority not in (None, ""):
         choice_edn(priority, PRIORITY_PREFIX)  # reject a bad value before creating anything
-    if "#" in text:
-        # `upsert task` only takes plain --content, so create the block from
-        # Markdown (tags work there), then make it a task.
-        block_id = create_block_with_tags(cli, text, target_args(cli, req.get("page")))
-        convert = ["upsert", "task", "--id", block_id, "--status", req.get("status") or "todo"] + dates
-        try:
-            cli.run(convert)
-        except HelperError as exc:
-            raise HelperError("The entry was added, but making it a task failed: %s" % exc)
-        data = {"result": [block_id]}
-    else:
-        args += task_target_args(cli, req.get("page"))
-        data = cli.run(args)
+    args = ["upsert", "task", "--content", text, "--status", req.get("status") or "todo"] + dates
+    data = cli.run(args + task_target_args(cli, req.get("page")))
     new_ids = data.get("result") if isinstance(data, dict) else None
     new_ids = [i for i in (new_ids or []) if isinstance(i, int) and not isinstance(i, bool)]
+    if (priority not in (None, "") or tags) and not new_ids:
+        raise HelperError("The task was added, but Logseq didn't report its id, so its "
+                          "priority and tags couldn't be set.")
     if priority not in (None, ""):
-        if not new_ids:
-            raise HelperError("The task was added, but Logseq didn't report its id, so its "
-                              "priority couldn't be set.")
         try:
             set_choices(cli, new_ids[0], priority=priority)
         except HelperError as exc:
             raise HelperError("The task was added, but setting its priority failed: %s" % exc)
     if tags:
-        # upsert task can't attach tags, so tag the new block in a second step.
-        ids = data.get("result") if isinstance(data, dict) else None
-        ids = [i for i in (ids or []) if isinstance(i, int) and not isinstance(i, bool)]
-        if not ids:
-            raise HelperError("The task was added, but Logseq didn't report its id, so it "
-                              "couldn't be tagged.")
+        # upsert task can't attach tags, so tag the new task in a second step.
         try:
-            for block_id in ids:
-                cli.run(["upsert", "block", "--id", block_id,
-                         "--update-tags", edn_string_vector([t.strip() for t in tags])])
+            tag_block(cli, new_ids[0], tags)
         except HelperError as exc:
             raise HelperError("The task was added, but tagging it failed: %s" % exc)
     return {}

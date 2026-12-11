@@ -398,9 +398,12 @@ def main():
     r.fresh_log()
     r.invoke(todo, "addTask")
     r.wait_idle()
-    convert = [c for c in r.calls() if c[:3] == ["upsert", "task", "--id"]]
+    created = [c for c in r.calls() if c[:3] == ["upsert", "task", "--content"]]
     check("a scheduled date works with a tag in the text too",
-          convert and "--scheduled" in convert[0] and "--deadline" not in convert[0], r.calls())
+          created and "--scheduled" in created[0] and "--deadline" not in created[0], r.calls())
+    check("a #tag typed in the text becomes a tag and leaves the text",
+          created and created[0][3] == "Essay"
+          and ["upsert", "block", "--id", "999", "--update-tags", '["work"]'] in r.calls(), r.calls())
     dp.setProperty("kind", "deadline")
     # A priority you added in Logseq, from the ! button.
     yours = [p for p in prop(todo, "priorities") if p["title"] == "Idea"]
@@ -426,8 +429,9 @@ def main():
     r.fresh_log()
     r.invoke(todo, "addTask")
     r.wait_idle()
-    check("the viewed tag isn't added again when the text has it",
-          not any("--update-tags" in c for c in r.calls()), r.calls())
+    check("the viewed tag isn't added twice when the text has it",
+          [c for c in r.calls() if "--update-tags" in c]
+          == [["upsert", "block", "--id", "999", "--update-tags", '["shopping"]']], r.calls())
     todo.setProperty("tagFilterId", 999)  # a tag that was deleted
     r.invoke(todo, "refresh")
     r.wait_idle()
@@ -750,8 +754,11 @@ def main():
     r.invoke(todo, "addTask")
     r.wait_idle()
     calls = r.calls()
-    check("task with a tag is made a task after creation",
-          any(c[:4] == ["upsert", "task", "--id", "999"] for c in calls), calls)
+    check("a task's new #tag is created and attached, and leaves the text",
+          any(c[:4] == ["upsert", "task", "--content", "Essay draft"] for c in calls)
+          and ["upsert", "tag", "--name", "University"] in calls
+          and calls.index(["upsert", "tag", "--name", "University"])
+          < max(i for i, c in enumerate(calls) if "--update-tags" in c), calls)
     check("task quick-add field cleared after success", r.find("newTask").property("text") == "")
     banner = r.find("banner")
     check("no error shown for tagged entries", not banner.property("visible"), banner.property("text"))
