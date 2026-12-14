@@ -125,12 +125,12 @@ Item {
             Layout.fillWidth: true
             spacing: 0
 
-            PlasmaComponents3.Label {
+            // Selectable, so you can copy from it (a command, say).
+            SelectableText {
                 id: label
+                objectName: "titleText"
                 visible: !row.editing
                 Layout.fillWidth: true
-                wrapMode: Text.Wrap
-                textFormat: Text.MarkdownText
                 text: Logic.toMarkdown(row.modelData.title)
                 opacity: row.closed ? 0.6 : 1
                 font.strikeout: Logic.isDone(row.modelData.status)
@@ -139,9 +139,6 @@ Item {
                 QQC2.ToolTip.text: Logic.plain(Logic.describeLink(label.hoveredLink))
                 QQC2.ToolTip.visible: label.hoveredLink.length > 0
 
-                HoverHandler {
-                    cursorShape: label.hoveredLink ? Qt.PointingHandCursor : Qt.ArrowCursor
-                }
             }
 
             PlasmaComponents3.TextField {

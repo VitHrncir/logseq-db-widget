@@ -1065,6 +1065,44 @@ def main():
     r.app.processEvents()
     check("the task row settles at every width", slowest < 1.0, slowest)
 
+    # ---- Selecting and copying text -------------------------------------------
+    from PySide6.QtGui import QGuiApplication
+    title = [o for o in visual_items(todo) if o.objectName() == "titleText" and o.isVisible()][0]
+    check("task titles are selectable, read-only text",
+          title.property("readOnly") and title.property("selectByMouse"))
+    shown_text = title.property("text")
+    plain = title.metaObject().invokeMethod  # noqa
+    QGuiApplication.clipboard().setText("")
+    r.invoke(title, "copyText")
+    copied = QGuiApplication.clipboard().text()
+    check("Copy all puts the title's text on the clipboard", len(copied) > 0 and copied in shown_text
+          or copied.strip() == shown_text.strip(), (copied, shown_text))
+    # Dragging across the text selects part of it.
+    left = title.mapToScene(QPointF(2, title.height() / 2))
+    right = title.mapToScene(QPointF(min(title.width(), 60), title.height() / 2))
+    QTest.mousePress(window, Qt.LeftButton, Qt.NoModifier, QPoint(int(left.x()), int(left.y())))
+    QTest.mouseMove(window, QPoint(int(right.x()), int(right.y())))
+    QTest.mouseRelease(window, Qt.LeftButton, Qt.NoModifier, QPoint(int(right.x()), int(right.y())))
+    r.app.processEvents()
+    part = title.property("selectedText")
+    check("dragging selects part of the text", 0 < len(part) <= len(copied), part)
+    QGuiApplication.clipboard().setText("")
+    r.invoke(title, "copyText")
+    check("Copy then copies just the selection", QGuiApplication.clipboard().text() == part,
+          QGuiApplication.clipboard().text())
+    r.invoke(title, "deselect")
+    # Shown text is what's copied: a command in `backticks` comes without them.
+    original = title.property("text")
+    title.setProperty("text", "Run `ls -la ~/logseq` now")
+    QGuiApplication.clipboard().setText("")
+    r.invoke(title, "copyText")
+    check("a command in backticks is copied without them",
+          QGuiApplication.clipboard().text() == "Run ls -la ~/logseq now", QGuiApplication.clipboard().text())
+    title.setProperty("text", original)
+    block_texts = [o for o in visual_items(r.find("journalView")) if o.objectName() == "titleText"]
+    check("journal and page blocks are selectable too", len(block_texts) > 0
+          and all(o.property("readOnly") and o.property("selectByMouse") for o in block_texts), len(block_texts))
+
     # ---- Times for the KDE calendar ------------------------------------------
     qa = r.find("datePicker")
 

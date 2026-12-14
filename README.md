@@ -116,6 +116,7 @@ To try it without adding it anywhere: `plasmoidviewer -a io.github.logseqdbwidge
   - **#**: add a tag. Type a new or existing one and press Enter, or pick one of the tags your tasks already have, listed alphabetically with the tag you're viewing first. The tag goes into the field as `#tag`, where you can also type tags yourself; either way the added task gets it as a tag, not as text.
 
   The date and priority show on their buttons until the task is added.
+- **Copying text:** the text of journal blocks, pinned-page blocks and tasks can be selected with the mouse and copied with Ctrl+C, or right-click for **Copy** (the selection, or the whole text if nothing is selected) and **Select all**. What's copied is the text as shown, so a command written as `` `ls -la` `` in Logseq is copied without the backticks: handy for a pinned page of terminal commands. Links still open with a click.
 - In the TODO section, the second dropdown filters by tag: pick one of your tags (each shows how many open tasks it has), "No tag" for untagged tasks, or "All tags". Clicking a tag under a task filters by that tag too. While a tag filter is active, tasks you add get that tag, so adding "milk" while filtered to `#shopping` files it there. The widget remembers the filter. Logseq's built-in tags such as `#Task` are not listed.
 - In the TODO section, click a task's status or priority to pick any choice your graph has, including statuses and priorities you added in Logseq (such as "Waiting" or "Idea"). New choices appear at the next refresh. The status filter and the **!** button for new tasks include them too. Your own priorities (a "backlog" priority, say) sort after Low in the list. If Logseq can't list the choices for a moment, the widget keeps the ones it already had instead of falling back to the built-in ones. Click its priority (or "Set priority") to change it. Below each task are its status, priority and due date, separated by dots (and its scheduled date, if it has one), then its tags. Click the due date (or "Set due date") to pick another day in the same calendar as for new tasks; "No date" removes it. Overdue due dates are shown in red.
 - **The sync marker** at the bottom of the widget tells you where your changes are:
@@ -332,6 +333,7 @@ package/                       the Plasma package
   contents/ui/BlockPane.qml, BlockDelegate.qml, TaskDelegate.qml, Composer.qml
   contents/ui/DatePickerPopup.qml, TagPickerPopup.qml   the date picker (new tasks and due dates) and tag picker
   contents/ui/MetaDot.qml      the dot between a task's status, priority and dates
+  contents/ui/SelectableText.qml   read-only text you can select and copy
   contents/ui/Backend.qml      runs the helper, one request at a time
   contents/ui/SyncKeeper.qml   background-sync maintenance on a schedule
   contents/ui/CalendarKeeper.qml   keeps the KDE calendar file up to date

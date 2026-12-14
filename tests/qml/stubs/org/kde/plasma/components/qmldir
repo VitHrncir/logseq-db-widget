@@ -12,3 +12,4 @@ MenuItem 1.0 MenuItem.qml
 MenuSeparator 1.0 MenuSeparator.qml
 TextField 1.0 TextField.qml
 Button 1.0 Button.qml
+TextArea 1.0 TextArea.qml
