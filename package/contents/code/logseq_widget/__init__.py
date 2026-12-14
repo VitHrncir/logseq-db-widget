@@ -8,6 +8,7 @@ one operation; the modules, from the bottom up:
     processes              this user's running processes (is Logseq Desktop open?)
                            and stopping database processes whose files are gone
     region                 the system's date format (KDE Region & Language)
+    task_time              a time of day in a task's title (14:00 - 15:30)
     cli                    running one CLI command safely and reading its answer
     appimage               finding Logseq's AppImage and unpacking it once
     locate                 choosing which Logseq CLI to run

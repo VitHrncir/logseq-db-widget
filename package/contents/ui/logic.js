@@ -180,3 +180,45 @@ function pickerTags(summary, currentId, query) {
         return t.title.toLowerCase().indexOf(q) !== -1;
     });
 }
+
+// A time of day in a task's title, for the KDE calendar: "14:00", or a span
+// "14:00 - 15:30" (24-hour; any dash). The helper reads it the same way
+// (task_time.py); the first time in the title counts.
+var TIME_RE = /(^|[^\d:])((?:[01]?\d|2[0-3]):[0-5]\d)(?:\s*[-\u2013\u2014]\s*((?:[01]?\d|2[0-3]):[0-5]\d))?(?![\d:])/;
+
+function padTime(text) {
+    var parts = String(text).trim().split(":");
+    return (parts[0].length === 1 ? "0" : "") + parts[0] + ":" + parts[1];
+}
+
+// { start: "HH:MM", end: "HH:MM" or "" } for the title's time, or null.
+function findTime(title) {
+    var m = TIME_RE.exec(String(title || ""));
+    if (!m)
+        return null;
+    return { start: padTime(m[2]), end: m[3] ? padTime(m[3]) : "" };
+}
+
+function isTime(text) {
+    return /^([01]?\d|2[0-3]):[0-5]\d$/.test(String(text).trim());
+}
+
+function formatSpan(start, end) {
+    return padTime(start) + (end && String(end).trim().length > 0 ? " - " + padTime(end) : "");
+}
+
+// The title with its time set (an existing one replaced where it stands, a
+// new one added at the end), or taken out when start is empty.
+function withTime(title, start, end) {
+    title = String(title || "");
+    var span = start && String(start).trim().length > 0 ? formatSpan(start, end) : "";
+    var m = TIME_RE.exec(title);
+    var out;
+    if (m) {
+        var at = m.index + m[1].length;
+        out = title.slice(0, at) + span + title.slice(m.index + m[0].length);
+    } else {
+        out = span.length > 0 ? title.replace(/\s+$/, "") + " " + span : title;
+    }
+    return out.replace(/[ \t]{2,}/g, " ").replace(/ ([.,;:!?])/g, "$1").trim();
+}

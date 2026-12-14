@@ -26,6 +26,7 @@ import time
 from .errors import HelperError
 from .paths import data_root, ensure_private_dir
 from .log import log
+from .task_time import find_time, without_time
 from .processes import desktop_running
 from .cli import Cli
 from .tasks import read_tasks
@@ -252,11 +253,23 @@ def _utc(ms):
     return datetime.datetime.fromtimestamp(ms / 1000, datetime.timezone.utc).strftime("%Y%m%dT%H%M%SZ")
 
 
-def _due_lines(ms):
-    """DTSTART and DUE. A due date at local midnight is a whole day.
+def _due_lines(ms, title=""):
+    """DTSTART and DUE. KDE places a to-do on the calendar by its start, so
+    both are set.
 
-    KDE places a to-do on the calendar by its start, so both are set."""
+    A time in the title (14:00, or 14:00 - 15:30) puts the entry at that time
+    on the due date; otherwise a due date at local midnight is a whole day,
+    and one with a time of its own is at that time."""
     local = datetime.datetime.fromtimestamp(ms / 1000)
+    found = find_time(title)
+    if found:
+        start_min, end_min, _match = found
+        day = datetime.datetime(local.year, local.month, local.day)
+        start = day + datetime.timedelta(minutes=start_min)
+        end = start if end_min is None else day + datetime.timedelta(minutes=end_min)
+        if end < start:
+            end += datetime.timedelta(days=1)  # 22:00 - 01:00 ends the next day
+        return ["DTSTART:" + _utc(start.timestamp() * 1000), "DUE:" + _utc(end.timestamp() * 1000)]
     if (local.hour, local.minute, local.second) == (0, 0, 0):
         day = local.strftime("%Y%m%d")
         return ["DTSTART;VALUE=DATE:" + day, "DUE;VALUE=DATE:" + day]
@@ -269,14 +282,16 @@ def logseq_block_url(graph, uuid):
 
 
 def todo_lines(graph, task):
+    title = task.get("title") or ""
     uid = task.get("uuid") or "%s-%s" % (_key(graph), task.get("id"))
     stamp = task.get("updatedAt") or task["deadline"]
     lines = ["BEGIN:VTODO",
              "UID:%s@logseq-db-widget" % _escape(uid),
              "DTSTAMP:" + _utc(stamp),
              "LAST-MODIFIED:" + _utc(stamp),
-             "SUMMARY:" + _escape(task.get("title") or "")]
-    lines += _due_lines(task["deadline"])
+             # The time is shown by the calendar; the name needn't repeat it.
+             "SUMMARY:" + _escape(without_time(title) or title)]
+    lines += _due_lines(task["deadline"], title)
     status = STATUS_MAP.get(task.get("status"), "NEEDS-ACTION")
     lines.append("STATUS:" + status)
     if status == "COMPLETED":

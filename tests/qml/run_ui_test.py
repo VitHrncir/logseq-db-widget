@@ -1064,6 +1064,69 @@ def main():
     window.setWidth(original_width)
     r.app.processEvents()
     check("the task row settles at every width", slowest < 1.0, slowest)
+
+    # ---- Times for the KDE calendar ------------------------------------------
+    qa = r.find("datePicker")
+
+    def shown(picker, name):
+        return [o for o in visual_items(picker.property("contentItem")) if o.objectName() == name][0].isVisible()
+
+    r.invoke(r.find("dateButton"), "click")
+    r.app.processEvents()
+    check("calendar off: no time fields, picking a day closes the picker",
+          not shown(qa, "timeRow") and not shown(qa, "setDateButton"))
+    qa.close()
+    todo.setProperty("showTimes", True)
+    qa.setProperty("kind", "deadline")
+    r.invoke(r.find("dateButton"), "click")
+    r.app.processEvents()
+    check("calendar on: a start and end time for a due date", shown(qa, "timeRow") and shown(qa, "setDateButton"))
+    qa.setProperty("kind", "scheduled")
+    r.app.processEvents()
+    check("but not for a scheduled date", not shown(qa, "timeRow"))
+    qa.setProperty("kind", "deadline")
+    r.invoke(qa, "chooseInDays", 2)
+    r.app.processEvents()
+    check("with times, picking a day doesn't close the picker", qa.property("visible"))
+    qa.setProperty("allDay", False)
+    qa.setProperty("startTime", "25:00")
+    r.app.processEvents()
+    check("a wrong time can't be set", not prop(qa, "timesValid"))
+    qa.setProperty("startTime", "9:00")
+    qa.setProperty("endTime", "10:30")
+    r.app.processEvents()
+    r.shot("todo-date-picker-times")
+    r.invoke(qa, "apply")
+    r.app.processEvents()
+    check("Set closes it and the button shows the time", not qa.property("visible")
+          and r.find("dateButton").property("text").endswith("09:00 - 10:30"), r.find("dateButton").property("text"))
+    r.find("newTask").setProperty("text", "Dentist")
+    r.fresh_log()
+    r.invoke(todo, "addTask")
+    r.wait_idle()
+    created = [c for c in r.calls() if c[:3] == ["upsert", "task", "--content"]]
+    check("the time goes into the new task's title", created and created[0][3] == "Dentist 09:00 - 10:30"
+          and "--deadline" in created[0], r.calls())
+    check("and the picker is back to all day", prop(qa, "allDay") and qa.property("selectedDate") is None)
+    # Changing an existing task's due date and time.
+    os.environ["FAKE_TITLE"] = "Dentist 14:00"
+    QTest.mouseClick(window, Qt.LeftButton, Qt.NoModifier, QPoint(int(centre.x()), int(centre.y())))
+    r.app.processEvents()
+    dp2 = r.find("dueDatePicker")
+    check("the task's own date picker offers times too", dp2.property("visible") and shown(dp2, "timeRow"))
+    r.invoke(dp2, "setTimeFrom", "Dentist 14:00")
+    check("an existing task's time is filled in from its title",
+          dp2.property("visible") and not prop(dp2, "allDay") and prop(dp2, "startTime") == "14:00",
+          (prop(dp2, "allDay"), prop(dp2, "startTime")))
+    dp2.setProperty("endTime", "15:00")
+    r.fresh_log()
+    r.invoke(dp2, "apply")
+    r.wait_idle()
+    check("Set saves the date and writes the time into the title",
+          any(c[:4] == ["upsert", "task", "--id", "7"] and "--deadline" in c for c in r.calls())
+          and ["upsert", "block", "--id", "7", "--content", "Dentist 14:00 - 15:00"] in r.calls(), r.calls())
+    del os.environ["FAKE_TITLE"]
+    todo.setProperty("showTimes", False)
     # Setup takes the date locale from the helper (KDE's Region & Language file).
     kde_config = tempfile.mkdtemp()
     with open(os.path.join(kde_config, "plasma-localerc"), "w") as f:

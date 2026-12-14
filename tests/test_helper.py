@@ -23,7 +23,7 @@ HELPER = os.path.join(HERE, "..", "package", "contents", "code", "logseq_helper.
 sys.path.insert(0, os.path.dirname(HELPER))
 sys.dont_write_bytecode = True  # no cache files inside the widget's folder
 from logseq_widget import cli as cli_module  # noqa: E402
-from logseq_widget import appimage, journal, kde_calendar, maintenance, processes, region, safeguards  # noqa: E402
+from logseq_widget import appimage, journal, kde_calendar, maintenance, processes, region, safeguards, task_time  # noqa: E402
 from logseq_widget import sync as sync_module  # noqa: E402
 
 FAKE_CLI = r'''#!/usr/bin/env python3
@@ -278,6 +278,7 @@ if cmd == ["list", "task"]:
 if cmd == ["debug", "pull"]:
     bid = rest[rest.index("--id") + 1]
     title = "has ref [[11111111-1111-1111-1111-111111111111]]" if bid == "7" else "plain text"
+    title = os.environ.get("FAKE_TITLE", title)
     ok({"block/title": title, "db/id": int(bid)})
 # Tags: Markdown --blocks input turns #tag into a tag, but only an existing
 # one; `upsert tag --name` creates tags (kept in a state file between calls).
@@ -570,6 +571,56 @@ class HelperTest(unittest.TestCase):
             res, calls = self.call({"op": "taskSet", "id": 3, "deadline": bad})
             self.assertFalse(res["ok"], bad)
             self.assertFalse([c for c in calls if "upsert" in c])
+
+    # --- a time in a task's title (for the KDE calendar) -------------------
+    def test_time_in_title(self):
+        f = task_time.find_time
+        self.assertEqual(f("Meeting 14:00")[:2], (840, None))
+        self.assertEqual(f("Meeting 9:05 - 10:30")[:2], (545, 630))
+        self.assertEqual(f("Call 14:00\u201315:00 Jana")[:2], (840, 900), "en dash, no spaces")
+        self.assertEqual(f("Shift 22:00-01:00")[:2], (1320, 60))
+        for none in ("no time", "25:00", "14:60", "version 1.2.3", "12:345", "a:b", "1:2:3"):
+            self.assertIsNone(f(none), none)
+        self.assertEqual(task_time.without_time("Meeting 14:00 - 15:30 with Jana"), "Meeting with Jana")
+        self.assertEqual(task_time.without_time("Standup 9:30."), "Standup.")
+
+    def test_setting_a_time_in_a_title(self):
+        w = task_time.with_time
+        self.assertEqual(w("Meeting", 840, 930), "Meeting 14:00 - 15:30")
+        self.assertEqual(w("Meeting", 540), "Meeting 09:00")
+        self.assertEqual(w("Meeting 9:00 with Jana", 840, 900), "Meeting 14:00 - 15:00 with Jana",
+                         "an existing time is replaced where it is")
+        self.assertEqual(w("Meeting 14:00 - 15:00 with Jana", None), "Meeting with Jana", "removed")
+        self.assertEqual(w("Meeting", None), "Meeting")
+
+    def test_task_set_time_writes_it_into_the_title(self):
+        res, calls = self.call({"op": "taskSet", "id": 3, "time": {"start": "14:00", "end": "15:30"}},
+                               env_extra={"FAKE_TITLE": "Dentist"})
+        self.assertTrue(res["ok"], res)
+        self.assertEqual(calls[-1][4:], ["upsert", "block", "--id", "3", "--content", "Dentist 14:00 - 15:30"])
+        res, calls = self.call({"op": "taskSet", "id": 3, "time": None},
+                               env_extra={"FAKE_TITLE": "Dentist 14:00 - 15:30"})
+        self.assertEqual(calls[-1][4:], ["upsert", "block", "--id", "3", "--content", "Dentist"], "all day")
+        res, calls = self.call({"op": "taskSet", "id": 3, "time": None}, env_extra={"FAKE_TITLE": "Dentist"})
+        self.assertFalse([c for c in calls if "upsert" in c], "nothing to change")
+
+    def test_task_set_due_date_and_time_together(self):
+        due = int(datetime.datetime(2026, 12, 18).timestamp() * 1000)
+        res, calls = self.call({"op": "taskSet", "id": 3, "deadline": due, "time": {"start": "8:15", "end": ""}},
+                               env_extra={"FAKE_TITLE": "Train"})
+        self.assertTrue(res["ok"], res)
+        writes = [c[4:] for c in calls if "upsert" in c]
+        self.assertEqual(writes, [["upsert", "task", "--id", "3", "--deadline", str(due)],
+                                  ["upsert", "block", "--id", "3", "--content", "Train 08:15"]])
+
+    def test_task_set_time_refuses_bad_times_and_titles_with_refs(self):
+        for bad in ({"start": "25:00"}, {"start": "14:00", "end": "x"}, "14:00", {"end": "15:00"}):
+            res, calls = self.call({"op": "taskSet", "id": 3, "deadline": None, "time": bad})
+            self.assertFalse(res["ok"], bad)
+            self.assertFalse([c for c in calls if "upsert" in c], "nothing changed, the date neither")
+        res, calls = self.call({"op": "taskSet", "id": 7, "time": {"start": "14:00"}})
+        self.assertFalse(res["ok"])
+        self.assertIn("references", res["error"])
 
     def test_task_add_rejects_bad_dates(self):
         for bad in ("tomorrow", -5, True, 2 ** 60):
@@ -1317,6 +1368,27 @@ class HelperTest(unittest.TestCase):
         self.assertIn("SUMMARY:Buy milk\\, eggs\\; and\\nřeřicha", odd)
         self.assertIn("STATUS:IN-PROCESS", odd)
         self.assertIn("PRIORITY:1", odd)
+
+    def test_calendar_times_from_titles(self):
+        def entry(title, due):
+            text = kde_calendar.build_calendar([("work", [{
+                "id": 1, "uuid": "u1", "title": title, "status": "logseq.property/status.todo",
+                "statusTitle": "Todo", "priority": None, "deadline": due, "updatedAt": 0, "tags": []}])])
+            return text.replace("\r\n ", "")
+        day = int(datetime.datetime(2026, 12, 16).timestamp() * 1000)
+        utc = lambda *d: datetime.datetime(*d).astimezone(datetime.timezone.utc).strftime("%Y%m%dT%H%M%SZ")
+        text = entry("Dentist 14:00 - 15:30", day)
+        self.assertIn("DTSTART:" + utc(2026, 12, 16, 14, 0), text)
+        self.assertIn("DUE:" + utc(2026, 12, 16, 15, 30), text)
+        self.assertIn("SUMMARY:Dentist\r\n", text, "the time isn't repeated in the name")
+        text = entry("Call 9:00", day)
+        self.assertIn("DTSTART:" + utc(2026, 12, 16, 9, 0), text)
+        self.assertIn("DUE:" + utc(2026, 12, 16, 9, 0), text)
+        text = entry("Night shift 22:00 - 06:00", day)
+        self.assertIn("DUE:" + utc(2026, 12, 17, 6, 0), text, "ends the next morning")
+        text = entry("Dentist", day)
+        self.assertIn("DTSTART;VALUE=DATE:20261216", text, "no time: all day, as before")
+        self.assertIn("SUMMARY:14:00\r\n", entry("14:00", day), "a title that is only a time keeps it")
 
     def test_calendar_file_format(self):
         self.calendar()

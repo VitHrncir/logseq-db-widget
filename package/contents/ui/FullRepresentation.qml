@@ -379,6 +379,8 @@ Item {
                 backend: full.backend
                 targetPage: (Plasmoid.configuration.taskTargetPage || "").trim()
                 showClosedByDefault: Plasmoid.configuration.showCompletedTasks
+                showTimes: Plasmoid.configuration.calendarSync === true
+                           && (Plasmoid.configuration.calendarGraphs || []).indexOf(full.graph) !== -1
                 tagFilterId: Plasmoid.configuration.taskTagFilter
                 onTagFilterIdChanged: {
                     if (Plasmoid.configuration.taskTagFilter !== tagFilterId)

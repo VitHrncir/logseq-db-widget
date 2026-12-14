@@ -122,6 +122,10 @@ ColumnLayout {
         });
     }
 
+    // The KDE calendar is on for this graph: the date pickers offer a time
+    // (written into the task's title). Off: no time, and titles stay as typed.
+    property bool showTimes: false
+
     // The new task's priority (a choice from todo.priorities), or null.
     property var newPriority: null
 
@@ -138,11 +142,18 @@ ColumnLayout {
             params.priority = newPriority.value;
         if (datePicker.selectedDate !== null)
             params[datePicker.kind] = datePicker.selectedDate.getTime();
+        // A picked time goes into the title, where the KDE calendar reads it.
+        var span = datePicker.selectedDate !== null ? datePicker.timeSpan : null;
+        if (span !== null)
+            params.text = Logic.withTime(params.text, span.start, span.end);
         backend.call("taskAdd", params, function (ok) {
             if (ok) {
                 newTask.text = "";
                 todo.newPriority = null;
                 datePicker.selectedDate = null;
+                datePicker.allDay = true;
+                datePicker.startTime = "";
+                datePicker.endTime = "";
             }
         });
     }
@@ -185,10 +196,12 @@ ColumnLayout {
             icon.name: "view-calendar"
             readonly property bool hasDate: datePicker.selectedDate !== null
             display: hasDate ? QQC2.AbstractButton.TextBesideIcon : QQC2.AbstractButton.IconOnly
+            readonly property string dateText: hasDate ? todo.backend.formatDate(datePicker.selectedDate.getTime()) : ""
             text: !hasDate ? i18n("Set a date")
-                  : datePicker.kind === "scheduled"
-                    ? i18n("Scheduled %1", todo.backend.formatDate(datePicker.selectedDate.getTime()))
-                    : i18n("Due %1", todo.backend.formatDate(datePicker.selectedDate.getTime()))
+                  : datePicker.kind === "scheduled" ? i18n("Scheduled %1", dateText)
+                  : datePicker.timeSpan !== null
+                    ? i18n("Due %1, %2", dateText, Logic.formatSpan(datePicker.timeSpan.start, datePicker.timeSpan.end))
+                  : i18n("Due %1", dateText)
             checked: hasDate
             onClicked: datePicker.open()
             QQC2.ToolTip.text: hasDate ? text : i18n("Set a due or scheduled date")
@@ -197,6 +210,7 @@ ColumnLayout {
             DatePickerPopup {
                 id: datePicker
                 backend: todo.backend
+                showTimes: todo.showTimes
                 y: parent.height
                 x: Math.min(0, todo.width - width - dateButton.mapToItem(todo, 0, 0).x)
             }
@@ -311,6 +325,7 @@ ColumnLayout {
                     dueDatePicker.task = task;
                     dueDatePicker.selectedDate = typeof task.deadline === "number"
                                                  ? new Date(task.deadline) : null;
+                    dueDatePicker.setTimeFrom(task.title);
                     dueDatePicker.x = pos.x;
                     dueDatePicker.y = pos.y;
                     dueDatePicker.open();
@@ -394,10 +409,16 @@ ColumnLayout {
         property var task: null
         backend: todo.backend
         showKind: false
-        onPicked: date => {
+        showTimes: todo.showTimes
+        onPicked: (date, time) => {
             if (task === null)
                 return;
-            todo.backend.call("taskSet", { id: task.id, deadline: date === null ? null : date.getTime() });
+            var params = { id: task.id, deadline: date === null ? null : date.getTime() };
+            // With the KDE calendar on, the picked time (or all day) goes into
+            // the title. Removing the date leaves the title alone.
+            if (showTimes && date !== null)
+                params.time = time;
+            todo.backend.call("taskSet", params);
         }
     }
 

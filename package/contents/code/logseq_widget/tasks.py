@@ -10,6 +10,8 @@ from .journal import task_target_args
 from .choices import choice_edn, choice_fields, CLOSED_STATUSES, load_choices, PRIORITY_SORT, set_choices, STATUS_SORT
 from .request import require_id, require_text
 from .blocks import MAX_NEW_TAGS
+from .pages import op_raw
+from .task_time import parse_hhmm, with_time
 
 
 # Per task: its tags, and whether it (or the page it's on) is in Logseq's
@@ -255,18 +257,51 @@ def op_task_add(cli, req):
     return {}
 
 
+def time_span(value):
+    """(start, end) minutes from {"start": "HH:MM", "end": "HH:MM" or ""}, or
+    (None, None) for null (all day). Raises on anything else."""
+    if value is None:
+        return None, None
+    if not isinstance(value, dict):
+        raise HelperError("Invalid time.")
+    start = parse_hhmm(value.get("start"))
+    end_text = value.get("end") or ""
+    end = parse_hhmm(end_text) if end_text else None
+    if start is None or (end_text and end is None):
+        raise HelperError("Times must be 24-hour HH:MM, like 14:30.")
+    return start, end
+
+
+def set_title_time(cli, block_id, span):
+    """Write the time into the task's title (or take it out), which is where the
+    calendar reads it from, whether typed in Logseq or picked here."""
+    raw = op_raw(cli, {"id": block_id})
+    if raw["hasRefs"]:
+        raise HelperError("This task's title contains references, so the widget can't "
+                          "add a time to it. Type the time into its title in Logseq.")
+    title = raw["title"] or ""
+    new = with_time(title, *span)
+    if new != title:
+        if not new.strip():
+            raise HelperError("The task needs some text besides its time.")
+        cli.run(["upsert", "block", "--id", block_id, "--content", new])
+
+
 def op_task_set(cli, req):
     block_id = require_id(req)
-    if "status" not in req and "priority" not in req and "deadline" not in req:
+    if not any(k in req for k in ("status", "priority", "deadline", "time")):
         raise HelperError("Nothing to change.")
+    span = time_span(req["time"]) if "time" in req else None  # check before changing anything
     if "deadline" in req:
         # A due date (ms, local midnight of the day picked), or null to remove it.
         if req["deadline"] is None:
             cli.run(["upsert", "task", "--id", block_id, "--no-deadline"])
         else:
             cli.run(["upsert", "task", "--id", block_id] + date_args({"deadline": req["deadline"]}))
-        if "status" not in req and "priority" not in req:
-            return {}
+    if "time" in req:
+        set_title_time(cli, block_id, span)
+    if "status" not in req and "priority" not in req:
+        return {}
     status, priority = req.get("status"), req.get("priority")
     if "status" in req and status in (None, ""):
         cli.run(["upsert", "task", "--id", block_id, "--no-status"])

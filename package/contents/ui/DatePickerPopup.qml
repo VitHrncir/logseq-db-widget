@@ -3,6 +3,7 @@ import QtQuick.Controls as QQC2
 import QtQuick.Layouts
 import org.kde.plasma.components as PlasmaComponents3
 import org.kde.kirigami as Kirigami
+import "logic.js" as Logic
 
 // Picks a day: for a new task, its due or scheduled date; for an existing
 // task, its due date. Weeks start on the day your region's date format uses.
@@ -17,9 +18,32 @@ QQC2.Popup {
     property string kind: "deadline"
     // Offer the Due/Scheduled choice (off when changing a task's due date).
     property bool showKind: true
+    // Offer a start and end time for a due date (with the KDE calendar on:
+    // the time goes into the task's title, where the calendar reads it).
+    // Picking a day then doesn't close the picker; "Set" does.
+    property bool showTimes: false
+    readonly property bool timesShown: showTimes && kind === "deadline"
+    property bool allDay: true
+    property string startTime: ""
+    property string endTime: ""
+    // The chosen time: null for all day, or { start: "HH:MM", end: "HH:MM" or "" }.
+    readonly property var timeSpan: timesShown && !allDay && Logic.isTime(startTime)
+                                    ? { start: Logic.padTime(startTime),
+                                        end: Logic.isTime(endTime) ? Logic.padTime(endTime) : "" }
+                                    : null
+    readonly property bool timesValid: allDay || (Logic.isTime(startTime)
+                                                  && (endTime.trim().length === 0 || Logic.isTime(endTime)))
 
-    // A day was picked (a Date), or the date was cleared (null).
-    signal picked(var date)
+    // A day was picked (a Date), or the date was cleared (null); time as timeSpan.
+    signal picked(var date, var time)
+
+    // Start from a task's title: its time, or all day.
+    function setTimeFrom(title) {
+        var found = Logic.findTime(title);
+        allDay = found === null;
+        startTime = found ? found.start : "";
+        endTime = found ? found.end : "";
+    }
 
     property int shownYear: new Date().getFullYear()
     property int shownMonth: new Date().getMonth()
@@ -42,8 +66,15 @@ QQC2.Popup {
 
     function choose(date) {
         selectedDate = startOfDay(date);
+        if (!timesShown)
+            apply();
+    }
+
+    function apply() {
+        if (selectedDate === null || !timesValid)
+            return;
         close();
-        picked(selectedDate);
+        picked(selectedDate, timeSpan);
     }
 
     function chooseInDays(days) {
@@ -54,7 +85,7 @@ QQC2.Popup {
     function clear() {
         selectedDate = null;
         close();
-        picked(null);
+        picked(null, null);
     }
 
     function showMonth(offset) {
@@ -191,6 +222,64 @@ QQC2.Popup {
                 QQC2.ToolTip.text: text
                 QQC2.ToolTip.visible: hovered
             }
+        }
+
+        // A start and end time (KDE calendar on); empty end: just a start.
+        RowLayout {
+            objectName: "timeRow"
+            visible: picker.timesShown
+            Layout.alignment: Qt.AlignHCenter
+
+            QQC2.CheckBox {
+                objectName: "allDayBox"
+                text: i18n("All day")
+                checked: picker.allDay
+                onToggled: picker.allDay = checked
+            }
+            PlasmaComponents3.TextField {
+                objectName: "startTimeField"
+                enabled: !picker.allDay
+                implicitWidth: Kirigami.Units.gridUnit * 3.5
+                horizontalAlignment: Text.AlignHCenter
+                placeholderText: i18nc("time format hint", "hh:mm")
+                text: picker.startTime
+                onTextEdited: picker.startTime = text
+                onAccepted: picker.apply()
+                Accessible.name: i18n("Start time")
+            }
+            PlasmaComponents3.Label {
+                text: "\u2013"
+                enabled: !picker.allDay
+            }
+            PlasmaComponents3.TextField {
+                objectName: "endTimeField"
+                enabled: !picker.allDay
+                implicitWidth: Kirigami.Units.gridUnit * 3.5
+                horizontalAlignment: Text.AlignHCenter
+                placeholderText: i18nc("time format hint", "hh:mm")
+                text: picker.endTime
+                onTextEdited: picker.endTime = text
+                onAccepted: picker.apply()
+                Accessible.name: i18n("End time (optional)")
+            }
+        }
+
+        PlasmaComponents3.Label {
+            visible: picker.timesShown && !picker.timesValid
+            Layout.alignment: Qt.AlignHCenter
+            font: Kirigami.Theme.smallFont
+            color: Kirigami.Theme.negativeTextColor
+            text: i18n("Use 24-hour times, like 9:30 or 14:00.")
+        }
+
+        PlasmaComponents3.Button {
+            objectName: "setDateButton"
+            visible: picker.timesShown
+            Layout.alignment: Qt.AlignHCenter
+            text: i18n("Set")
+            icon.name: "dialog-ok-apply"
+            enabled: picker.selectedDate !== null && picker.timesValid
+            onClicked: picker.apply()
         }
     }
 }
