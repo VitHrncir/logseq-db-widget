@@ -13,6 +13,7 @@ QtObject {
         property int lastTab: 0
         property string todoView: "list"
         property string lastTodoView: "list"
+        property string calendarSpan: "month"
         property int taskTagFilter: -1
         property string page1: "Projects"
         property string page2: "Reading"

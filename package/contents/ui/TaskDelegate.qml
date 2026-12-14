@@ -14,7 +14,8 @@ Item {
     required property var modelData
     required property int index
 
-    readonly property var listView: ListView.view
+    // The owning list; set explicitly when the row is inside a Loader.
+    property var listView: ListView.view
     readonly property var backend: listView ? listView.backend : null
     readonly property bool closed: Logic.isClosed(modelData.status)
     readonly property string priority: Logic.priorityKey(modelData.priority)

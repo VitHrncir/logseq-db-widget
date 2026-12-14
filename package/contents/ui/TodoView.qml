@@ -77,19 +77,26 @@ ColumnLayout {
     }
 
     // ---- Calendar view --------------------------------------------------------
-    // The same tasks on a month: clicking a day lists the tasks due that day
-    // (or scheduled for it, if they have no due date). Clicking the TODO tab
-    // again switches between list and calendar.
+    // The same tasks by date. Clicking the TODO tab again switches between
+    // list and calendar. calendarSpan (a setting) picks one month (pick a day
+    // to see its tasks), one week (its days one under another) or one day
+    // (all-day tasks, then hour by hour, from the time in the titles).
+    // A task sits on its due date, or its scheduled date if it has none.
     property bool calendarMode: false
+    property string calendarSpan: "month"
     property var selectedDay: Logic.startOfDay(new Date())
     property int shownYear: selectedDay.getFullYear()
     property int shownMonth: selectedDay.getMonth()
+    readonly property var dateLocale: backend ? backend.dateLocale : Qt.locale()
     readonly property var dayMarks: Logic.dayMarks(filteredTasks, new Date())
+    readonly property var weekStart: Logic.weekStart(selectedDay, dateLocale.firstDayOfWeek)
 
     function selectDay(date) {
         selectedDay = Logic.startOfDay(date);
         shownYear = selectedDay.getFullYear();
         shownMonth = selectedDay.getMonth();
+        if (calendarMode && calendarSpan === "week")
+            Qt.callLater(list.showDay, selectedDay);
     }
 
     function showMonth(offset) {
@@ -98,18 +105,42 @@ ColumnLayout {
         shownMonth = first.getMonth();
     }
 
-    readonly property var visibleTasks: {
-        if (!calendarMode)
-            return filteredTasks;
-        var out = [];
-        for (var i = 0; i < filteredTasks.length; ++i) {
-            if (Logic.sameDay(Logic.taskDay(filteredTasks[i]), selectedDay))
-                out.push(filteredTasks[i]);
+    // Previous / next: a month, a week or a day.
+    function step(direction) {
+        if (calendarSpan === "week")
+            selectDay(Logic.addDays(selectedDay, 7 * direction));
+        else if (calendarSpan === "day")
+            selectDay(Logic.addDays(selectedDay, direction));
+        else
+            showMonth(direction);
+    }
+
+    readonly property string periodTitle: {
+        if (calendarSpan === "day")
+            return selectedDay.toLocaleDateString(dateLocale, Locale.LongFormat);
+        if (calendarSpan === "week") {
+            var end = Logic.addDays(weekStart, 6);
+            return i18nc("first and last day of a week", "%1 - %2",
+                         weekStart.toLocaleDateString(dateLocale, "d MMM"),
+                         end.toLocaleDateString(dateLocale, "d MMM yyyy"));
         }
-        // All-day tasks first, then by the time in their title.
-        out.sort(function (a, b) {
-            return Logic.timeOrder(a.title) - Logic.timeOrder(b.title);
-        });
+        return dateLocale.standaloneMonthName(shownMonth, Locale.LongFormat) + " " + shownYear;
+    }
+
+    readonly property var listEntries: Logic.calendarEntries(
+        filteredTasks, calendarMode ? "calendar" : "list", calendarSpan, selectedDay,
+        dateLocale.firstDayOfWeek, {
+            allDay: i18n("All day"),
+            nothing: i18n("Nothing due"),
+            dayTitle: function (day) { return day.toLocaleDateString(todo.dateLocale, "dddd d MMMM"); }
+        })
+
+    readonly property var visibleTasks: {
+        var out = [];
+        for (var i = 0; i < listEntries.length; ++i) {
+            if (listEntries[i].kind === "task")
+                out.push(listEntries[i].task);
+        }
         return out;
     }
 
@@ -337,7 +368,7 @@ ColumnLayout {
         }
     }
 
-    // The month, in calendar view.
+    // The month, week or day, in calendar view.
     ColumnLayout {
         objectName: "todoCalendar"
         visible: todo.calendarMode
@@ -350,8 +381,9 @@ ColumnLayout {
             PlasmaComponents3.ToolButton {
                 icon.name: "go-previous"
                 display: QQC2.AbstractButton.IconOnly
-                text: i18n("Previous month")
-                onClicked: todo.showMonth(-1)
+                text: todo.calendarSpan === "day" ? i18n("Previous day")
+                      : todo.calendarSpan === "week" ? i18n("Previous week") : i18n("Previous month")
+                onClicked: todo.step(-1)
                 QQC2.ToolTip.text: text
                 QQC2.ToolTip.visible: hovered
             }
@@ -360,13 +392,15 @@ ColumnLayout {
                 Layout.fillWidth: true
                 horizontalAlignment: Text.AlignHCenter
                 font.bold: true
-                text: (todo.backend ? todo.backend.dateLocale : Qt.locale()).standaloneMonthName(todo.shownMonth, Locale.LongFormat) + " " + todo.shownYear
+                elide: Text.ElideRight
+                text: todo.periodTitle
             }
             PlasmaComponents3.ToolButton {
                 icon.name: "go-next"
                 display: QQC2.AbstractButton.IconOnly
-                text: i18n("Next month")
-                onClicked: todo.showMonth(1)
+                text: todo.calendarSpan === "day" ? i18n("Next day")
+                      : todo.calendarSpan === "week" ? i18n("Next week") : i18n("Next month")
+                onClicked: todo.step(1)
                 QQC2.ToolTip.text: text
                 QQC2.ToolTip.visible: hovered
             }
@@ -378,29 +412,37 @@ ColumnLayout {
 
         MonthGrid {
             objectName: "todoMonthGrid"
+            visible: todo.calendarSpan !== "day"
             Layout.fillWidth: true
             shownYear: todo.shownYear
             shownMonth: todo.shownMonth
             selectedDate: todo.selectedDay
-            dateLocale: (todo.backend ? todo.backend.dateLocale : Qt.locale())
+            dateLocale: todo.dateLocale
             marks: todo.dayMarks
-            cellHeight: Kirigami.Units.gridUnit * 1.8
+            rangeStart: todo.calendarSpan === "week" ? todo.weekStart : null
+            weeks: todo.calendarSpan === "week" ? 1 : 6
+            cellHeight: Kirigami.Units.gridUnit * 1.5
             onDayClicked: date => todo.selectDay(date)
         }
 
         PlasmaComponents3.Label {
             objectName: "calendarDayLabel"
+            visible: todo.calendarSpan === "month"
             Layout.fillWidth: true
             Layout.topMargin: Kirigami.Units.smallSpacing
             font.bold: true
             elide: Text.ElideRight
-            text: todo.selectedDay.toLocaleDateString((todo.backend ? todo.backend.dateLocale : Qt.locale()), Locale.LongFormat)
+            text: todo.selectedDay.toLocaleDateString(todo.dateLocale, Locale.LongFormat)
         }
     }
 
     Item {
         Layout.fillWidth: true
         Layout.fillHeight: true
+        // Room for a few tasks even under the month, so nothing is drawn
+        // over the calendar when the popup is small.
+        Layout.minimumHeight: Kirigami.Units.gridUnit * 5
+        clip: true
 
         PlasmaComponents3.ScrollView {
             anchors.fill: parent
@@ -434,25 +476,105 @@ ColumnLayout {
                     dueDatePicker.open();
                 }
 
+                // Week view: scroll to a day picked above.
+                function showDay(day) {
+                    for (var i = 0; i < todo.listEntries.length; ++i) {
+                        var e = todo.listEntries[i];
+                        if (e.kind === "header" && Logic.sameDay(e.day, day)) {
+                            positionViewAtIndex(i, ListView.Beginning);
+                            return;
+                        }
+                    }
+                }
+
                 clip: true
                 boundsBehavior: Flickable.StopAtBounds
-                model: todo.visibleTasks
-                delegate: TaskDelegate {}
+                model: todo.listEntries
+                // Tasks, and in the calendar's week and day views the days
+                // or hours between them.
+                delegate: Loader {
+                    id: entry
+                    required property var modelData
+                    required property int index
+                    width: ListView.view ? ListView.view.width : 0
+                    sourceComponent: modelData.kind === "task" ? taskEntry
+                                     : modelData.kind === "header" ? headerEntry
+                                     : modelData.kind === "hour" ? hourEntry : emptyEntry
+
+                    Component {
+                        id: taskEntry
+                        TaskDelegate {
+                            modelData: entry.modelData.task
+                            index: entry.index
+                            listView: list
+                        }
+                    }
+                    Component {
+                        id: headerEntry
+                        PlasmaComponents3.Label {
+                            objectName: "dayHeader"
+                            topPadding: Kirigami.Units.smallSpacing * 2
+                            bottomPadding: Kirigami.Units.smallSpacing
+                            font.bold: true
+                            color: Logic.sameDay(entry.modelData.day, new Date())
+                                   ? Kirigami.Theme.highlightColor : Kirigami.Theme.textColor
+                            text: entry.modelData.text
+                        }
+                    }
+                    Component {
+                        id: hourEntry
+                        RowLayout {
+                            objectName: "hourRow"
+                            spacing: Kirigami.Units.smallSpacing
+                            PlasmaComponents3.Label {
+                                font: Kirigami.Theme.smallFont
+                                opacity: 0.7
+                                text: entry.modelData.text
+                            }
+                            Rectangle {
+                                Layout.fillWidth: true
+                                height: 1
+                                color: Kirigami.Theme.disabledTextColor
+                                opacity: 0.4
+                            }
+                        }
+                    }
+                    Component {
+                        id: emptyEntry
+                        PlasmaComponents3.Label {
+                            leftPadding: Kirigami.Units.gridUnit
+                            font: Kirigami.Theme.smallFont
+                            opacity: 0.6
+                            text: entry.modelData.text
+                        }
+                    }
+                }
             }
+        }
+
+        // Calendar month: a short line (the month already takes the space).
+        PlasmaComponents3.Label {
+            objectName: "dayEmptyLabel"
+            anchors.top: parent.top
+            anchors.horizontalCenter: parent.horizontalCenter
+            anchors.topMargin: Kirigami.Units.smallSpacing
+            visible: todo.calendarMode && todo.calendarSpan === "month" && todo.visibleTasks.length === 0
+                     && todo.loaded && todo.errorText.length === 0
+            opacity: 0.7
+            text: i18n("Nothing due this day")
         }
 
         PlasmaExtras.PlaceholderMessage {
             anchors.centerIn: parent
             width: parent.width - Kirigami.Units.gridUnit * 2
             visible: todo.visibleTasks.length === 0 && (todo.loaded || todo.errorText.length > 0)
+                     && (!todo.calendarMode || todo.errorText.length > 0)
             iconName: todo.errorText.length > 0 ? "dialog-error" : "checkmark"
             text: Logic.plain(todo.errorText.length > 0 ? i18n("Couldn't load tasks")
-                  : todo.calendarMode ? i18n("Nothing due this day")
                   : todo.tagFilterTag && todo.filterValue === "open" ? i18n("Nothing left to do in #%1", todo.tagFilterTag.title)
                   : todo.filterValue === "open" && todo.tagFilterId === todo.allTags ? i18n("Nothing left to do")
                   : i18n("No tasks here"))
             explanation: Logic.plain(todo.errorText.length > 0 ? todo.errorText
-                  : todo.calendarMode ? i18n("Tasks show on their due date, or on their scheduled date if they have no due date.")
                   : todo.filterValue === "open" ? i18n("Tasks tagged #Task anywhere in your graph show up here.") : "")
         }
 

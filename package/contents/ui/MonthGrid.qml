@@ -26,11 +26,21 @@ GridLayout {
     columnSpacing: 0
     rowSpacing: 0
 
+    // Week view: one row of days from rangeStart (the week's first day).
+    // Otherwise six weeks around shownMonth.
+    property var rangeStart: null
+    property int weeks: 6
+
     // 0 is Sunday, as in Date.getDay().
     readonly property var days: {
+        var out = [];
+        if (rangeStart !== null) {
+            for (var d = 0; d < weeks * 7; ++d)
+                out.push(new Date(rangeStart.getFullYear(), rangeStart.getMonth(), rangeStart.getDate() + d));
+            return out;
+        }
         var first = new Date(shownYear, shownMonth, 1);
         var offset = (first.getDay() - dateLocale.firstDayOfWeek + 7) % 7;
-        var out = [];
         for (var i = 0; i < 42; ++i)
             out.push(new Date(shownYear, shownMonth, 1 - offset + i));
         return out;
@@ -53,7 +63,7 @@ GridLayout {
         delegate: PlasmaComponents3.ToolButton {
             id: day
             required property var modelData
-            readonly property bool inMonth: modelData.getMonth() === grid.shownMonth
+            readonly property bool inMonth: grid.rangeStart !== null || modelData.getMonth() === grid.shownMonth
             readonly property bool isToday: Logic.sameDay(modelData, new Date())
             readonly property var mark: grid.marks[Logic.dayKey(modelData)] || null
             Layout.preferredWidth: grid.cellWidth

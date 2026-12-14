@@ -405,6 +405,7 @@ Item {
                 backend: full.backend
                 targetPage: (Plasmoid.configuration.taskTargetPage || "").trim()
                 showClosedByDefault: Plasmoid.configuration.showCompletedTasks
+                calendarSpan: Plasmoid.configuration.calendarSpan || "month"
                 Component.onCompleted: calendarMode = full.initialTodoCalendar()
                 showTimes: Plasmoid.configuration.calendarSync === true
                            && (Plasmoid.configuration.calendarGraphs || []).indexOf(full.graph) !== -1

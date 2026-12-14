@@ -17,11 +17,13 @@ KCM.SimpleKCM {
     property alias cfg_backgroundSync: backgroundSyncBox.checked
     property string cfg_dateFormat: "system"
     property string cfg_todoView: "list"
+    property string cfg_calendarSpan: "month"
     property alias cfg_customDateFormat: customDateField.text
 
     // Plasma sets cfg_ values after the page is created, so follow them.
     onCfg_dateFormatChanged: dateFormatBox.currentIndex = Math.max(0, dateFormatBox.indexOfValue(cfg_dateFormat))
     onCfg_todoViewChanged: todoViewBox.currentIndex = Math.max(0, todoViewBox.indexOfValue(cfg_todoView))
+    onCfg_calendarSpanChanged: calendarSpanBox.currentIndex = Math.max(0, calendarSpanBox.indexOfValue(cfg_calendarSpan))
 
     property var detectedGraphs: []
     property string detectStatus: ""
@@ -166,6 +168,20 @@ KCM.SimpleKCM {
             wrapMode: Text.Wrap
             opacity: 0.8
             text: i18n("Click the TODO tab again to switch between the list and the calendar.")
+        }
+
+        QQC2.ComboBox {
+            id: calendarSpanBox
+            Kirigami.FormData.label: i18n("Calendar shows:")
+            textRole: "text"
+            valueRole: "value"
+            model: [
+                { text: i18n("One day, hour by hour"), value: "day" },
+                { text: i18n("One week, day by day"), value: "week" },
+                { text: i18n("One month"), value: "month" }
+            ]
+            Component.onCompleted: currentIndex = Math.max(0, indexOfValue(page.cfg_calendarSpan))
+            onActivated: page.cfg_calendarSpan = currentValue
         }
 
         QQC2.ComboBox {

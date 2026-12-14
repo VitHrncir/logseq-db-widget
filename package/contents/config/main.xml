@@ -36,6 +36,10 @@
       <label>How the TODO tab opens: list, calendar, or last (the view last used).</label>
       <default>list</default>
     </entry>
+    <entry name="calendarSpan" type="String">
+      <label>What the TODO calendar view shows: day (by hour), week (by day) or month.</label>
+      <default>month</default>
+    </entry>
     <entry name="lastTodoView" type="String">
       <label>The TODO view last used (list or calendar), for todoView "last".</label>
       <default>list</default>

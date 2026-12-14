@@ -1210,6 +1210,62 @@ def main():
     r.app.processEvents()
     check("the month can be changed", month_label.property("text") != before and prop(todo, "shownMonth") == 11,
           (before, month_label.property("text")))
+    # An empty day: a short line under the month, not drawn over it.
+    r.invoke(todo, "selectDay", QDateTime(QDate(2026, 11, 22), QTime(0, 0)))
+    r.app.processEvents()
+    empty_label = [o for o in visual_items(todo) if o.objectName() == "dayEmptyLabel"][0]
+    grid_bottom = calendar_grid.mapToScene(QPointF(0, calendar_grid.height())).y()
+    empty_top = empty_label.mapToScene(QPointF(0, 0)).y()
+    check("an empty day's note sits below the month, not over it",
+          empty_label.isVisible() and empty_top >= grid_bottom, (empty_top, grid_bottom))
+    big_placeholder = [o for o in visual_items(todo) if type(o).__name__ != "QQuickText"
+                       and o.metaObject().className().startswith("PlaceholderMessage")]
+    check("and the big placeholder stays out of the calendar",
+          all(not o.isVisible() for o in big_placeholder), [o.isVisible() for o in big_placeholder])
+    r.shot("todo-calendar-empty-day")
+
+    # One week, day by day.
+    config_span = r.find("plasmoidConfig").property("config")
+    config_span.setProperty("calendarSpan", "week")
+    r.app.processEvents()
+    r.invoke(todo, "selectDay", QDateTime(QDate(2026, 11, 20), QTime(0, 0)))
+    r.app.processEvents()
+    entries = prop(todo, "listEntries")
+    headers = [e for e in entries if e["kind"] == "header"]
+    check("the week view lists seven days", len(headers) == 7 and prop(calendar_grid, "weeks") == 1,
+          [e["text"] for e in headers])
+    following = [entries[entries.index(h) + 1]["kind"] for h in headers]
+    days_with_tasks = sum(1 for k in following if k == "task")
+    check("each day lists its tasks or says it has none, and the 20th has its task",
+          all(k in ("task", "empty") for k in following) and days_with_tasks >= 1
+          and 7 in [t["id"] for t in prop(todo, "visibleTasks")],
+          [(e["kind"], e.get("text")) for e in entries])
+    check("days in the week are drawn as headings",
+          len([o for o in visual_items(todo) if o.objectName() == "dayHeader" and o.isVisible()]) >= 1)
+    r.shot("todo-calendar-week")
+    before = prop(todo, "selectedDay")
+    r.invoke(todo, "step", 1)
+    r.app.processEvents()
+    check("next goes a week on", prop(todo, "selectedDay").toString() != before.toString()
+          and prop(todo, "selectedDay").date() == QDate(2026, 11, 27), prop(todo, "selectedDay"))
+
+    # One day, hour by hour.
+    config_span.setProperty("calendarSpan", "day")
+    r.app.processEvents()
+    r.invoke(todo, "selectDay", QDateTime(QDate(2026, 11, 20), QTime(0, 0)))
+    r.app.processEvents()
+    entries = prop(todo, "listEntries")
+    hours = [e["text"] for e in entries if e["kind"] == "hour"]
+    check("the day view has the working hours and an all-day part",
+          hours[0] == "08:00" and hours[-1] == "18:00" and entries[0]["kind"] == "header"
+          and entries[1]["kind"] == "task" and not calendar_grid.isVisible(), [e["kind"] for e in entries])
+    r.shot("todo-calendar-day")
+    r.invoke(todo, "step", -1)
+    r.app.processEvents()
+    check("previous goes a day back", prop(todo, "selectedDay").date() == QDate(2026, 11, 19))
+    config_span.setProperty("calendarSpan", "month")
+    r.app.processEvents()
+    check("back to the month", calendar_grid.isVisible() and prop(calendar_grid, "weeks") == 6)
     click(todo_tab)
     check("clicking TODO again goes back to the list", not prop(todo, "calendarMode")
           and len(prop(todo, "visibleTasks")) >= 1)
@@ -1253,6 +1309,24 @@ def main():
           [(o["value"], o["text"]) for o in opts] == [
               ("system", "Like the system"), ("iso", "2026-11-18"), ("dmy-dots", "18.11.2026"),
               ("dmy-slashes", "18/11/2026"), ("mdy", "11/18/2026"), ("custom", "Custom pattern")], opts)
+    # Hours in the day view come from the time in a task's title.
+    comp = QQmlComponent(r.engine)
+    comp.setData(b'import QtQuick\nimport "logic.js" as Logic\nQtObject { property var out: {'
+                 b' var d = new Date(2026, 10, 20).getTime();'
+                 b' var tasks = [{id: 1, title: "Standup 07:30", deadline: d},'
+                 b' {id: 2, title: "Call 14:00 - 15:00", deadline: d}, {id: 3, title: "Whole day", deadline: d},'
+                 b' {id: 4, title: "Late 21:15", deadline: d}, {id: 5, title: "Another day", deadline: d + 86400000}];'
+                 b' return Logic.calendarEntries(tasks, "calendar", "day", new Date(2026, 10, 20), 1,'
+                 b' {allDay: "All day", nothing: "-", dayTitle: function (x) { return ""; }})'
+                 b' .map(function (e) { return e.kind === "task" ? e.task.id : e.text; }); } }',
+                 QUrl.fromLocalFile(os.path.join(ROOT, "package/contents/ui/y.qml")))
+    obj = comp.create()
+    out = obj.property("out")
+    out = out.toVariant() if hasattr(out, "toVariant") else out
+    expected = (["All day", 3, "07:00", 1] + ["%02d:00" % h for h in range(8, 14)] + ["14:00", 2]
+                + ["%02d:00" % h for h in range(15, 21)] + ["21:00", 4])
+    check("the day view puts timed tasks in their hour and stretches to fit them",
+          [int(x) if isinstance(x, float) else x for x in out] == expected, out)
     r.backend.setProperty("dateFormat", "system")
     r.backend.setProperty("customDateFormat", "")
     todo.setProperty("filterValue", "open")

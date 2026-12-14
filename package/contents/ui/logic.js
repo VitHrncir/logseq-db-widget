@@ -276,3 +276,84 @@ function timeOrder(title) {
     var parts = t.start.split(":");
     return parseInt(parts[0], 10) * 60 + parseInt(parts[1], 10);
 }
+
+// The first day of the week holding date, for the locale's first weekday.
+function weekStart(date, firstDayOfWeek) {
+    var d = startOfDay(date);
+    var back = (d.getDay() - firstDayOfWeek + 7) % 7;
+    return new Date(d.getFullYear(), d.getMonth(), d.getDate() - back);
+}
+
+function addDays(date, n) {
+    return new Date(date.getFullYear(), date.getMonth(), date.getDate() + n);
+}
+
+function tasksOnDay(tasks, day) {
+    var out = [];
+    for (var i = 0; i < tasks.length; ++i) {
+        if (sameDay(taskDay(tasks[i]), day))
+            out.push(tasks[i]);
+    }
+    out.sort(function (a, b) {
+        return timeOrder(a.title) - timeOrder(b.title);
+    });
+    return out;
+}
+
+// What the TODO list shows, as entries: { kind: "task", task },
+// { kind: "header", text, day } or { kind: "empty", text }.
+//   list: every task.  month: the selected day's tasks.
+//   week: each day of the week, with its tasks or "nothing".
+//   day:  all-day tasks, then the hours (at least 8:00 to 18:00) with theirs.
+function calendarEntries(tasks, mode, span, selectedDay, firstDayOfWeek, labels) {
+    var out = [];
+    var i;
+    if (mode !== "calendar") {
+        for (i = 0; i < tasks.length; ++i)
+            out.push({ kind: "task", task: tasks[i] });
+        return out;
+    }
+    if (span === "week") {
+        var start = weekStart(selectedDay, firstDayOfWeek);
+        for (var d = 0; d < 7; ++d) {
+            var day = addDays(start, d);
+            out.push({ kind: "header", text: labels.dayTitle(day), day: day });
+            var dayTasks = tasksOnDay(tasks, day);
+            if (dayTasks.length === 0)
+                out.push({ kind: "empty", text: labels.nothing });
+            for (i = 0; i < dayTasks.length; ++i)
+                out.push({ kind: "task", task: dayTasks[i] });
+        }
+        return out;
+    }
+    var onDay = tasksOnDay(tasks, selectedDay);
+    if (span !== "day") {
+        for (i = 0; i < onDay.length; ++i)
+            out.push({ kind: "task", task: onDay[i] });
+        return out;
+    }
+    var allDay = [], byHour = {}, first = 8, last = 18;
+    for (i = 0; i < onDay.length; ++i) {
+        var minutes = timeOrder(onDay[i].title);
+        if (minutes < 0) {
+            allDay.push(onDay[i]);
+            continue;
+        }
+        var hour = Math.floor(minutes / 60);
+        (byHour[hour] = byHour[hour] || []).push(onDay[i]);
+        first = Math.min(first, hour);
+        last = Math.max(last, hour);
+    }
+    if (allDay.length > 0) {
+        out.push({ kind: "header", text: labels.allDay, day: selectedDay });
+        for (i = 0; i < allDay.length; ++i)
+            out.push({ kind: "task", task: allDay[i] });
+    }
+    for (var h = first; h <= last; ++h) {
+        out.push({ kind: "hour", text: (h < 10 ? "0" : "") + h + ":00" });
+        var inHour = byHour[h] || [];
+        for (i = 0; i < inHour.length; ++i)
+            out.push({ kind: "task", task: inHour[i] });
+    }
+    return out;
+}
