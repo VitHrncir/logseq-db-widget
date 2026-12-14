@@ -23,8 +23,8 @@ import time
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 os.environ.setdefault("QT_QUICK_CONTROLS_STYLE", "Basic")
 
-from PySide6.QtCore import (QObject, QProcess, QUrl, QTimer, Signal, Slot, Property,
-                            QMetaObject, Q_ARG, qInstallMessageHandler, QtMsgType)
+from PySide6.QtCore import (QObject, QProcess, QUrl, QTimer, Signal, Slot, Property, QDate, QDateTime, QTime,
+                            QMetaObject, Q_ARG, Q_RETURN_ARG, qInstallMessageHandler, QtMsgType)
 from PySide6.QtGui import QGuiApplication
 from PySide6.QtQml import QQmlApplicationEngine, qmlRegisterType, QJSValue
 from PySide6.QtQuick import QQuickWindow
@@ -134,7 +134,8 @@ Window {
         id: logseqBackend; objectName: "backend"; cliPath: harnessCli
         graph: Plasmoid.configuration.graphName || fakeItem.detectedGraph   // as in main.qml
     }
-    UI.FullRepresentation { anchors.fill: parent; backend: logseqBackend; plasmoidItem: fakeItem }
+    UI.FullRepresentation { objectName: "full"; anchors.fill: parent; backend: logseqBackend; plasmoidItem: fakeItem }
+    QtObject { objectName: "plasmoidConfig"; property QtObject config: Plasmoid.configuration }
     UI.SyncKeeper { objectName: "keeper"; backend: logseqBackend; active: false; startDelaySeconds: 1 }
     UI.CalendarKeeper { objectName: "calendarKeeper"; backend: logseqBackend; instanceId: "ui-test"; startDelaySeconds: 3600 }
 }
@@ -1165,6 +1166,65 @@ def main():
           and ["upsert", "block", "--id", "7", "--content", "Dentist 14:00 - 15:00"] in r.calls(), r.calls())
     del os.environ["FAKE_TITLE"]
     todo.setProperty("showTimes", False)
+
+    # ---- The calendar view -----------------------------------------------------
+    tabs = r.find("tabs")
+    todo_tab = r.find("todoTab")
+    tabs.setProperty("currentIndex", 1)
+    r.app.processEvents()
+
+    def click(item):
+        centre = item.mapToScene(QPointF(item.width() / 2, item.height() / 2))
+        QTest.mouseClick(item.window(), Qt.LeftButton, Qt.NoModifier, QPoint(int(centre.x()), int(centre.y())))
+        r.app.processEvents()
+
+    check("the TODO tab opens as a list by default", not prop(todo, "calendarMode"))
+    click(todo_tab)
+    check("clicking the open TODO tab switches to the calendar", prop(todo, "calendarMode")
+          and [o for o in visual_items(todo) if o.objectName() == "todoCalendar"][0].isVisible())
+    r.shot("todo-calendar")
+    calendar_grid = [o for o in visual_items(todo) if o.objectName() == "todoMonthGrid"][0]
+    r.invoke(todo, "selectDay", QDateTime(QDate(2026, 11, 20), QTime(0, 0)))
+    r.app.processEvents()
+    check("a day lists the tasks due that day",
+          [t["id"] for t in prop(todo, "visibleTasks")] == [7], prop(todo, "visibleTasks"))
+    check("and the month shows that day", prop(todo, "shownMonth") == 10 and prop(todo, "shownYear") == 2026)
+    marks = prop(calendar_grid, "marks")
+    check("days with tasks are marked; an open task past its due date as overdue",
+          marks.get("2026-11-20", {}).get("overdue") is True and marks["2026-11-20"]["count"] == 1, marks)
+    r.invoke(todo, "selectDay", QDateTime(QDate(2026, 11, 21), QTime(0, 0)))
+    r.app.processEvents()
+    check("an empty day says so", prop(todo, "visibleTasks") == [] and "Nothing due this day" in visual_texts(todo),
+          prop(todo, "visibleTasks"))
+    r.find("newTask").setProperty("text", "Water the plants")
+    r.fresh_log()
+    r.invoke(todo, "addTask")
+    r.wait_idle()
+    day_ms = int(time.mktime((2026, 11, 21, 0, 0, 0, 0, 0, -1)) * 1000)
+    created = [c for c in r.calls() if c[:3] == ["upsert", "task", "--content"]]
+    check("a new task in the calendar is due on the day you're looking at",
+          created and created[0][created[0].index("--deadline") + 1] == str(day_ms), r.calls())
+    month_label = [o for o in visual_items(todo) if o.objectName() == "calendarMonthLabel"][0]
+    before = month_label.property("text")
+    r.invoke(todo, "showMonth", 1)
+    r.app.processEvents()
+    check("the month can be changed", month_label.property("text") != before and prop(todo, "shownMonth") == 11,
+          (before, month_label.property("text")))
+    click(todo_tab)
+    check("clicking TODO again goes back to the list", not prop(todo, "calendarMode")
+          and len(prop(todo, "visibleTasks")) >= 1)
+    config = r.find("plasmoidConfig").property("config")
+    check("the view last used is remembered", config.property("lastTodoView") == "list")
+    full = r.find("full")
+    for setting, last, expected in (("list", "calendar", False), ("calendar", "list", True),
+                                    ("last", "calendar", True), ("last", "list", False)):
+        config.setProperty("todoView", setting)
+        config.setProperty("lastTodoView", last)
+        result = QMetaObject.invokeMethod(full, "initialTodoCalendar", Qt.DirectConnection, Q_RETURN_ARG("QVariant"))
+        check("TODO opens as %s with \"%s\" (last used: %s)" % ("calendar" if expected else "list", setting, last),
+              result == expected, result)
+    config.setProperty("todoView", "list")
+    config.setProperty("lastTodoView", "list")
     # Setup takes the date locale from the helper (KDE's Region & Language file).
     kde_config = tempfile.mkdtemp()
     with open(os.path.join(kde_config, "plasma-localerc"), "w") as f:

@@ -11,6 +11,8 @@ QtObject {
         property bool showCompletedTasks: false
         property bool backgroundSync: false
         property int lastTab: 0
+        property string todoView: "list"
+        property string lastTodoView: "list"
         property int taskTagFilter: -1
         property string page1: "Projects"
         property string page2: "Reading"

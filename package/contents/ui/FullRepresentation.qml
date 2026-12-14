@@ -44,6 +44,19 @@ Item {
     Layout.minimumWidth: Kirigami.Units.gridUnit * 18
     Layout.minimumHeight: Kirigami.Units.gridUnit * 16
 
+    // The TODO tab's view: list or calendar. Remembered for "the view used last".
+    function toggleTodoView() {
+        todoView.calendarMode = !todoView.calendarMode;
+        var mode = todoView.calendarMode ? "calendar" : "list";
+        if (Plasmoid.configuration.lastTodoView !== mode)
+            Plasmoid.configuration.lastTodoView = mode;
+    }
+
+    function initialTodoCalendar() {
+        var setting = Plasmoid.configuration.todoView || "list";
+        return setting === "calendar" || (setting === "last" && Plasmoid.configuration.lastTodoView === "calendar");
+    }
+
     function views() {
         return [journalView, todoView, pagesView];
     }
@@ -289,9 +302,22 @@ Item {
                     text: i18n("Journal")
                     icon.name: "view-calendar-day"
                 }
+                // Clicking TODO while it's open switches list and calendar.
                 PlasmaComponents3.TabButton {
+                    id: todoTab
+                    objectName: "todoTab"
+                    property bool wasCurrent: false
                     text: i18n("TODO")
-                    icon.name: "checkbox"
+                    icon.name: todoView.calendarMode ? "view-calendar-month" : "checkbox"
+                    onPressed: wasCurrent = tabs.currentIndex === 1
+                    onClicked: {
+                        if (wasCurrent)
+                            full.toggleTodoView();
+                        wasCurrent = false;
+                    }
+                    QQC2.ToolTip.text: todoView.calendarMode ? i18n("Click again for the list")
+                                                             : i18n("Click again for the calendar")
+                    QQC2.ToolTip.visible: hovered && tabs.currentIndex === 1
                 }
                 PlasmaComponents3.TabButton {
                     text: i18n("Pages")
@@ -379,6 +405,7 @@ Item {
                 backend: full.backend
                 targetPage: (Plasmoid.configuration.taskTargetPage || "").trim()
                 showClosedByDefault: Plasmoid.configuration.showCompletedTasks
+                Component.onCompleted: calendarMode = full.initialTodoCalendar()
                 showTimes: Plasmoid.configuration.calendarSync === true
                            && (Plasmoid.configuration.calendarGraphs || []).indexOf(full.graph) !== -1
                 tagFilterId: Plasmoid.configuration.taskTagFilter

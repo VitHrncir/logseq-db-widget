@@ -100,17 +100,6 @@ QQC2.Popup {
         shownMonth = base.getMonth();
     }
 
-    // Six weeks from the week holding the 1st, starting on the locale's
-    // first weekday (0 is Sunday, as in Date.getDay()).
-    readonly property var days: {
-        var first = new Date(shownYear, shownMonth, 1);
-        var offset = (first.getDay() - dateLocale.firstDayOfWeek + 7) % 7;
-        var out = [];
-        for (var i = 0; i < 42; ++i)
-            out.push(new Date(shownYear, shownMonth, 1 - offset + i));
-        return out;
-    }
-
     contentItem: ColumnLayout {
         spacing: Kirigami.Units.smallSpacing
 
@@ -160,42 +149,13 @@ QQC2.Popup {
             }
         }
 
-        GridLayout {
-            columns: 7
-            columnSpacing: 0
-            rowSpacing: 0
+        MonthGrid {
             Layout.alignment: Qt.AlignHCenter
-
-            Repeater {
-                model: 7
-                delegate: PlasmaComponents3.Label {
-                    required property int index
-                    Layout.fillWidth: true
-                    horizontalAlignment: Text.AlignHCenter
-                    opacity: 0.7
-                    font: Kirigami.Theme.smallFont
-                    text: picker.dateLocale.dayName((picker.dateLocale.firstDayOfWeek + index) % 7, Locale.ShortFormat)
-                }
-            }
-
-            Repeater {
-                model: picker.days
-                delegate: PlasmaComponents3.ToolButton {
-                    required property var modelData
-                    readonly property bool inMonth: modelData.getMonth() === picker.shownMonth
-                    readonly property bool isToday: picker.sameDay(modelData, new Date())
-                    Layout.preferredWidth: Kirigami.Units.gridUnit * 2
-                    Layout.preferredHeight: Kirigami.Units.gridUnit * 1.6
-                    text: modelData.getDate()
-                    opacity: inMonth ? 1 : 0.45
-                    font.bold: isToday
-                    font.underline: isToday
-                    checkable: false
-                    checked: picker.sameDay(modelData, picker.selectedDate)
-                    onClicked: picker.choose(modelData)
-                    Accessible.name: modelData.toLocaleDateString(picker.dateLocale, Locale.LongFormat)
-                }
-            }
+            shownYear: picker.shownYear
+            shownMonth: picker.shownMonth
+            selectedDate: picker.selectedDate
+            dateLocale: picker.dateLocale
+            onDayClicked: date => picker.choose(date)
         }
 
         RowLayout {

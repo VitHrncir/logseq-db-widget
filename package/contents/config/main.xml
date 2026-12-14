@@ -32,6 +32,14 @@
       <label>Keep Logseq Sync running while Logseq Desktop is closed.</label>
       <default>false</default>
     </entry>
+    <entry name="todoView" type="String">
+      <label>How the TODO tab opens: list, calendar, or last (the view last used).</label>
+      <default>list</default>
+    </entry>
+    <entry name="lastTodoView" type="String">
+      <label>The TODO view last used (list or calendar), for todoView "last".</label>
+      <default>list</default>
+    </entry>
     <entry name="dateFormat" type="String">
       <label>How due and scheduled dates are shown: system, iso, dmy-dots, dmy-slashes, mdy or custom.</label>
       <default>system</default>

@@ -222,3 +222,57 @@ function withTime(title, start, end) {
     }
     return out.replace(/[ \t]{2,}/g, " ").replace(/ ([.,;:!?])/g, "$1").trim();
 }
+
+// ---- Days (the TODO calendar view and the date pickers) --------------------
+
+function sameDay(a, b) {
+    return !!a && !!b && a.getFullYear() === b.getFullYear()
+           && a.getMonth() === b.getMonth() && a.getDate() === b.getDate();
+}
+
+function dayKey(date) {
+    return date.getFullYear() + "-" + (date.getMonth() + 1) + "-" + date.getDate();
+}
+
+function startOfDay(date) {
+    return new Date(date.getFullYear(), date.getMonth(), date.getDate());
+}
+
+// The day a task sits on in the calendar view: its due date, or else its
+// scheduled date; null for neither.
+function taskDay(task) {
+    var ms = typeof task.deadline === "number" ? task.deadline
+           : typeof task.scheduled === "number" ? task.scheduled : null;
+    return ms === null ? null : startOfDay(new Date(ms));
+}
+
+// Marks for MonthGrid from tasks: { "y-m-d": { count, open, overdue } }.
+// Overdue: an open task due before today.
+function dayMarks(tasks, today) {
+    var marks = {};
+    var start = startOfDay(today || new Date()).getTime();
+    for (var i = 0; i < tasks.length; ++i) {
+        var day = taskDay(tasks[i]);
+        if (day === null)
+            continue;
+        var key = dayKey(day);
+        var m = marks[key] || { count: 0, open: 0, overdue: false };
+        m.count += 1;
+        if (!isClosed(tasks[i].status)) {
+            m.open += 1;
+            if (typeof tasks[i].deadline === "number" && day.getTime() < start)
+                m.overdue = true;
+        }
+        marks[key] = m;
+    }
+    return marks;
+}
+
+// Minutes since midnight of the time in a title, or -1 (all day first).
+function timeOrder(title) {
+    var t = findTime(title);
+    if (!t)
+        return -1;
+    var parts = t.start.split(":");
+    return parseInt(parts[0], 10) * 60 + parseInt(parts[1], 10);
+}

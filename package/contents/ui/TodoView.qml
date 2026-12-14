@@ -62,7 +62,8 @@ ColumnLayout {
 
     spacing: Kirigami.Units.smallSpacing
 
-    readonly property var visibleTasks: {
+    // The tasks the status and tag filters let through.
+    readonly property var filteredTasks: {
         var out = [];
         for (var i = 0; i < tasks.length; ++i) {
             var t = tasks[i];
@@ -72,6 +73,43 @@ ColumnLayout {
             if (statusOk && matchesTag(t))
                 out.push(t);
         }
+        return out;
+    }
+
+    // ---- Calendar view --------------------------------------------------------
+    // The same tasks on a month: clicking a day lists the tasks due that day
+    // (or scheduled for it, if they have no due date). Clicking the TODO tab
+    // again switches between list and calendar.
+    property bool calendarMode: false
+    property var selectedDay: Logic.startOfDay(new Date())
+    property int shownYear: selectedDay.getFullYear()
+    property int shownMonth: selectedDay.getMonth()
+    readonly property var dayMarks: Logic.dayMarks(filteredTasks, new Date())
+
+    function selectDay(date) {
+        selectedDay = Logic.startOfDay(date);
+        shownYear = selectedDay.getFullYear();
+        shownMonth = selectedDay.getMonth();
+    }
+
+    function showMonth(offset) {
+        var first = new Date(shownYear, shownMonth + offset, 1);
+        shownYear = first.getFullYear();
+        shownMonth = first.getMonth();
+    }
+
+    readonly property var visibleTasks: {
+        if (!calendarMode)
+            return filteredTasks;
+        var out = [];
+        for (var i = 0; i < filteredTasks.length; ++i) {
+            if (Logic.sameDay(Logic.taskDay(filteredTasks[i]), selectedDay))
+                out.push(filteredTasks[i]);
+        }
+        // All-day tasks first, then by the time in their title.
+        out.sort(function (a, b) {
+            return Logic.timeOrder(a.title) - Logic.timeOrder(b.title);
+        });
         return out;
     }
 
@@ -142,6 +180,8 @@ ColumnLayout {
             params.priority = newPriority.value;
         if (datePicker.selectedDate !== null)
             params[datePicker.kind] = datePicker.selectedDate.getTime();
+        else if (calendarMode)
+            params.deadline = selectedDay.getTime();  // due on the day you're looking at
         // A picked time goes into the title, where the KDE calendar reads it.
         var span = datePicker.selectedDate !== null ? datePicker.timeSpan : null;
         if (span !== null)
@@ -180,7 +220,9 @@ ColumnLayout {
             Layout.fillWidth: true
             Layout.rightMargin: Kirigami.Units.smallSpacing
             clearButtonShown: true
-            placeholderText: Logic.plain(todo.tagFilterTag
+            placeholderText: Logic.plain(todo.calendarMode && datePicker.selectedDate === null
+                             ? i18n("New task due %1…", todo.backend.formatDate(todo.selectedDay.getTime()))
+                             : todo.tagFilterTag
                              ? (todo.targetPage.length > 0
                                 ? i18n("New #%1 task on %2…", todo.tagFilterTag.title, todo.targetPage)
                                 : i18n("New #%1 task in today's journal…", todo.tagFilterTag.title))
@@ -295,6 +337,67 @@ ColumnLayout {
         }
     }
 
+    // The month, in calendar view.
+    ColumnLayout {
+        objectName: "todoCalendar"
+        visible: todo.calendarMode
+        Layout.fillWidth: true
+        spacing: 0
+
+        RowLayout {
+            Layout.fillWidth: true
+
+            PlasmaComponents3.ToolButton {
+                icon.name: "go-previous"
+                display: QQC2.AbstractButton.IconOnly
+                text: i18n("Previous month")
+                onClicked: todo.showMonth(-1)
+                QQC2.ToolTip.text: text
+                QQC2.ToolTip.visible: hovered
+            }
+            PlasmaComponents3.Label {
+                objectName: "calendarMonthLabel"
+                Layout.fillWidth: true
+                horizontalAlignment: Text.AlignHCenter
+                font.bold: true
+                text: (todo.backend ? todo.backend.dateLocale : Qt.locale()).standaloneMonthName(todo.shownMonth, Locale.LongFormat) + " " + todo.shownYear
+            }
+            PlasmaComponents3.ToolButton {
+                icon.name: "go-next"
+                display: QQC2.AbstractButton.IconOnly
+                text: i18n("Next month")
+                onClicked: todo.showMonth(1)
+                QQC2.ToolTip.text: text
+                QQC2.ToolTip.visible: hovered
+            }
+            PlasmaComponents3.ToolButton {
+                text: i18n("Today")
+                onClicked: todo.selectDay(new Date())
+            }
+        }
+
+        MonthGrid {
+            objectName: "todoMonthGrid"
+            Layout.fillWidth: true
+            shownYear: todo.shownYear
+            shownMonth: todo.shownMonth
+            selectedDate: todo.selectedDay
+            dateLocale: (todo.backend ? todo.backend.dateLocale : Qt.locale())
+            marks: todo.dayMarks
+            cellHeight: Kirigami.Units.gridUnit * 1.8
+            onDayClicked: date => todo.selectDay(date)
+        }
+
+        PlasmaComponents3.Label {
+            objectName: "calendarDayLabel"
+            Layout.fillWidth: true
+            Layout.topMargin: Kirigami.Units.smallSpacing
+            font.bold: true
+            elide: Text.ElideRight
+            text: todo.selectedDay.toLocaleDateString((todo.backend ? todo.backend.dateLocale : Qt.locale()), Locale.LongFormat)
+        }
+    }
+
     Item {
         Layout.fillWidth: true
         Layout.fillHeight: true
@@ -344,10 +447,12 @@ ColumnLayout {
             visible: todo.visibleTasks.length === 0 && (todo.loaded || todo.errorText.length > 0)
             iconName: todo.errorText.length > 0 ? "dialog-error" : "checkmark"
             text: Logic.plain(todo.errorText.length > 0 ? i18n("Couldn't load tasks")
+                  : todo.calendarMode ? i18n("Nothing due this day")
                   : todo.tagFilterTag && todo.filterValue === "open" ? i18n("Nothing left to do in #%1", todo.tagFilterTag.title)
                   : todo.filterValue === "open" && todo.tagFilterId === todo.allTags ? i18n("Nothing left to do")
                   : i18n("No tasks here"))
             explanation: Logic.plain(todo.errorText.length > 0 ? todo.errorText
+                  : todo.calendarMode ? i18n("Tasks show on their due date, or on their scheduled date if they have no due date.")
                   : todo.filterValue === "open" ? i18n("Tasks tagged #Task anywhere in your graph show up here.") : "")
         }
 

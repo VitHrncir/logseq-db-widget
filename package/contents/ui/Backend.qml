@@ -261,10 +261,13 @@ Item {
         maintainTimer.restart();
     }
 
+    // The system's date locale (KDE's Region & Language "Time" format).
+    readonly property var dateLocale: systemTimeLocale.length > 0 ? Qt.locale(systemTimeLocale) : Qt.locale()
+
     function formatDate(ms) {
         var date = new Date(ms);
         // The system's date locale also names months in custom patterns.
-        var locale = systemTimeLocale.length > 0 ? Qt.locale(systemTimeLocale) : Qt.locale();
+        var locale = dateLocale;
         var pattern = Logic.datePattern(dateFormat, customDateFormat);
         return pattern.length > 0 ? date.toLocaleDateString(locale, pattern)
                                   : date.toLocaleDateString(locale, Locale.ShortFormat);
