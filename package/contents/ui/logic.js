@@ -300,34 +300,83 @@ function tasksOnDay(tasks, day) {
     return out;
 }
 
-// The hours of the day and week views. hours: { start, end }, whole hours,
-// end not included (8 and 18: the rows 08:00 to 17:00). A task's hour is the
-// first time in its title; tasks before or after the hours shown get their
-// own "before" and "after" slots, which are left out when nothing is in them.
-// Returns { allDay: [task], slots: [{ kind: "before"|"hour"|"after", hour, tasks }] }.
-function hourSlots(dayTasks, hours) {
-    var start = Math.max(0, Math.min(23, hours.start));
-    var end = Math.max(start + 1, Math.min(24, hours.end));
-    var allDay = [], before = [], after = [], byHour = {};
-    for (var i = 0; i < dayTasks.length; ++i) {
-        var minutes = timeOrder(dayTasks[i].title);
-        if (minutes < 0) {
-            allDay.push(dayTasks[i]);
-            continue;
-        }
-        var hour = Math.floor(minutes / 60);
-        if (hour < start)
-            before.push(dayTasks[i]);
-        else if (hour >= end)
-            after.push(dayTasks[i]);
+// The day and week views: each day's tasks placed on the hours shown.
+// hours: { start, end }, whole hours, both shown (7 and 15: 07:00 to the end
+// of the 15:00 hour). A task's time is the first time in its title; a span
+// ("08:30 - 11:30") covers its whole length, a single time half an hour, and
+// a span ending before it starts runs to midnight.
+var SINGLE_TIME_MINUTES = 30;
+
+function hourRange(hours) {
+    var start = Math.max(0, Math.min(23, Math.floor(hours.start)));
+    var end = Math.max(start, Math.min(23, Math.floor(hours.end)));
+    return { start: start, end: end, count: end - start + 1 };
+}
+
+// { start, end } in minutes since midnight, or null for an all-day task.
+function taskMinutes(task) {
+    var t = findTime(task.title);
+    if (!t)
+        return null;
+    var toMinutes = function (text) {
+        var parts = text.split(":");
+        return parseInt(parts[0], 10) * 60 + parseInt(parts[1], 10);
+    };
+    var start = toMinutes(t.start);
+    var end = t.end ? toMinutes(t.end) : start + SINGLE_TIME_MINUTES;
+    if (end <= start)
+        end = t.end ? 24 * 60 : start + SINGLE_TIME_MINUTES;
+    return { start: start, end: Math.min(end, 24 * 60) };
+}
+
+// One day: { allDay: [task], earlier: [task], later: [task], items: [item] }.
+// Tasks wholly before or after the hours shown go to earlier and later; the
+// others are items { task, start, end, top, height, lane, lanes }, with top
+// and height in hours from the first hour shown (cut to the hours shown),
+// and side-by-side lanes where tasks overlap.
+function dayTimeline(dayTasks, hours) {
+    var range = hourRange(hours);
+    var from = range.start * 60, to = (range.end + 1) * 60;
+    var out = { allDay: [], earlier: [], later: [], items: [] };
+    var i;
+    for (i = 0; i < dayTasks.length; ++i) {
+        var span = taskMinutes(dayTasks[i]);
+        if (span === null)
+            out.allDay.push(dayTasks[i]);
+        else if (span.end <= from)
+            out.earlier.push(dayTasks[i]);
+        else if (span.start >= to)
+            out.later.push(dayTasks[i]);
         else
-            (byHour[hour] = byHour[hour] || []).push(dayTasks[i]);
+            out.items.push({ task: dayTasks[i], start: span.start, end: span.end,
+                             top: (Math.max(span.start, from) - from) / 60,
+                             height: (Math.min(span.end, to) - Math.max(span.start, from)) / 60,
+                             lane: 0, lanes: 1 });
     }
-    var slots = [{ kind: "before", hour: start, tasks: before }];
-    for (var h = start; h < end; ++h)
-        slots.push({ kind: "hour", hour: h, tasks: byHour[h] || [] });
-    slots.push({ kind: "after", hour: end, tasks: after });
-    return { allDay: allDay, slots: slots };
+    out.items.sort(function (a, b) { return a.start - b.start || b.end - a.end; });
+    // Overlapping tasks share their group's width: each takes the first lane
+    // free at its start, and the group is as wide as its most lanes.
+    var group = [], laneEnds = [], groupEnd = -1;
+    var closeGroup = function () {
+        for (var g = 0; g < group.length; ++g)
+            group[g].lanes = laneEnds.length;
+        group = [];
+        laneEnds = [];
+    };
+    for (i = 0; i < out.items.length; ++i) {
+        var item = out.items[i];
+        if (item.start >= groupEnd)
+            closeGroup();
+        var lane = 0;
+        while (lane < laneEnds.length && laneEnds[lane] > item.start)
+            ++lane;
+        laneEnds[lane] = item.end;
+        item.lane = lane;
+        group.push(item);
+        groupEnd = Math.max(groupEnd, item.end);
+    }
+    closeGroup();
+    return out;
 }
 
 function hourText(hour) {
@@ -349,73 +398,25 @@ function shownWeekDays(selectedDay, firstDayOfWeek, shownDays) {
     return out.length > 0 ? out : all;
 }
 
-// The week view: one column per day, each split into hours. Rows:
-// { kind: "allDay"|"before"|"hour"|"after", hour, cells: [[task] per day] };
-// the all-day, before and after rows only when a day has something in them.
-function weekColumns(tasks, days, hours) {
-    var perDay = [];
-    for (var d = 0; d < days.length; ++d)
-        perDay.push(hourSlots(tasksOnDay(tasks, days[d]), hours));
-    var rows = [];
-    var allDay = { kind: "allDay", hour: -1, cells: [] };
-    var any = false;
-    for (d = 0; d < days.length; ++d) {
-        allDay.cells.push(perDay[d].allDay);
-        any = any || perDay[d].allDay.length > 0;
-    }
-    if (any)
-        rows.push(allDay);
-    var slotCount = days.length > 0 ? perDay[0].slots.length : 0;
-    for (var s = 0; s < slotCount; ++s) {
-        var row = { kind: perDay[0].slots[s].kind, hour: perDay[0].slots[s].hour, cells: [] };
-        any = row.kind === "hour";
-        for (d = 0; d < days.length; ++d) {
-            row.cells.push(perDay[d].slots[s].tasks);
-            any = any || perDay[d].slots[s].tasks.length > 0;
-        }
-        if (any)
-            rows.push(row);
-    }
-    return rows;
-}
-
-// Entries for the TODO list: { kind: "task", task }, or in the calendar's
-// day view also { kind: "header", text, day } and { kind: "hour", text }.
-// The month view lists the selected day's tasks; the week view has its own
-// grid (weekColumns) and no list.
-function calendarEntries(tasks, mode, span, selectedDay, hours, labels) {
-    var out = [];
-    var i;
-    if (mode !== "calendar") {
-        for (i = 0; i < tasks.length; ++i)
-            out.push({ kind: "task", task: tasks[i] });
-        return out;
-    }
-    if (span === "week")
-        return out;
-    var onDay = tasksOnDay(tasks, selectedDay);
-    if (span !== "day") {
-        for (i = 0; i < onDay.length; ++i)
-            out.push({ kind: "task", task: onDay[i] });
-        return out;
-    }
-    var day = hourSlots(onDay, hours);
-    if (day.allDay.length > 0) {
-        out.push({ kind: "header", text: labels.allDay, day: selectedDay });
-        for (i = 0; i < day.allDay.length; ++i)
-            out.push({ kind: "task", task: day.allDay[i] });
-    }
-    for (var s = 0; s < day.slots.length; ++s) {
-        var slot = day.slots[s];
-        if (slot.kind !== "hour" && slot.tasks.length === 0)
-            continue;
-        out.push({ kind: "hour", text: slot.kind === "before" ? labels.before(hourText(slot.hour))
-                                      : slot.kind === "after" ? labels.after(hourText(slot.hour))
-                                      : hourText(slot.hour) });
-        for (i = 0; i < slot.tasks.length; ++i)
-            out.push({ kind: "task", task: slot.tasks[i] });
+// The day and week views: a dayTimeline for each day shown, and whether any
+// day has all-day, earlier or later tasks (those get a band of their own).
+function timelines(tasks, days, hours) {
+    var out = { days: [], allDay: false, earlier: false, later: false };
+    for (var d = 0; d < days.length; ++d) {
+        var day = dayTimeline(tasksOnDay(tasks, days[d]), hours);
+        out.days.push(day);
+        out.allDay = out.allDay || day.allDay.length > 0;
+        out.earlier = out.earlier || day.earlier.length > 0;
+        out.later = out.later || day.later.length > 0;
     }
     return out;
+}
+
+// The tasks the TODO list shows: all of them, or in the calendar's month
+// view the selected day's. The day and week views have their own timeline.
+function listedTasks(tasks, mode, span, selectedDay) {
+    return mode !== "calendar" ? tasks
+         : span === "month" ? tasksOnDay(tasks, selectedDay) : [];
 }
 
 // How a priority is coloured: "negative", "neutral", "disabled", "text" (a

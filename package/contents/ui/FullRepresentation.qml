@@ -424,6 +424,7 @@ Item {
                 targetPage: (Plasmoid.configuration.taskTargetPage || "").trim()
                 showClosedByDefault: Plasmoid.configuration.showCompletedTasks
                 calendarSpan: Plasmoid.configuration.calendarSpan || "month"
+                onSpanRequested: span => Plasmoid.configuration.calendarSpan = span
                 weekDays: Plasmoid.configuration.calendarWeekDays
                 dayStart: Plasmoid.configuration.calendarDayStart
                 dayEnd: Plasmoid.configuration.calendarDayEnd

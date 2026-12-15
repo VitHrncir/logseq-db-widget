@@ -55,10 +55,10 @@
       <max>23</max>
     </entry>
     <entry name="calendarDayEnd" type="Int">
-      <label>The hour the day and week views end at (not shown itself).</label>
+      <label>The last hour shown in the day and week views.</label>
       <default>18</default>
-      <min>1</min>
-      <max>24</max>
+      <min>0</min>
+      <max>23</max>
     </entry>
     <entry name="lastTodoView" type="String">
       <label>The TODO view last used (list or calendar), for todoView "last".</label>

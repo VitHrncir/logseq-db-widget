@@ -1254,6 +1254,10 @@ def main():
     r.invoke(todo, "selectDay", QDateTime(QDate(2026, 11, 20), QTime(0, 0)))
     r.app.processEvents()
     week_view = [o for o in visual_items(todo) if o.objectName() == "weekView"][0]
+    def hour_labels():
+        return [o.property("text") for o in sorted(
+            [o for o in visual_items(todo) if o.objectName() == "hourLabel" and o.isVisible()],
+            key=lambda o: o.mapToScene(QPointF(0, 0)).y())]
     def week_headers():
         return sorted([o for o in visual_items(todo) if o.objectName() == "weekDayHeader" and o.isVisible()],
                       key=lambda o: o.mapToScene(QPointF(0, 0)).x())
@@ -1262,10 +1266,10 @@ def main():
           week_view.isVisible() and not calendar_grid.isVisible() and len(headers) == 7
           and prop(todo, "weekDaysShown")[0].date() == QDate(2026, 11, 16),
           [h.property("text") for h in headers])
-    rows = prop(todo, "weekRows")
-    check("the rows: all-day tasks, then the hours 08:00 to 17:00",
-          [x["kind"] for x in rows] == ["allDay"] + ["hour"] * 10 and rows[1]["hour"] == 8 and rows[-1]["hour"] == 17,
-          [(x["kind"], x["hour"]) for x in rows])
+    check("the hours 08:00 to 18:00 by default, both shown, and an all-day band",
+          hour_labels() == ["%02d:00" % h for h in range(8, 19)]
+          and [o for o in visual_items(todo) if o.objectName() == "bandLabel" and o.isVisible()][0].property("text")
+          == "All day", hour_labels())
     cards = [o for o in visual_items(todo) if o.objectName() == "taskCard" and o.isVisible()]
     card = [c for c in cards if prop(c, "task")["id"] == 7]
     friday = headers[4]
@@ -1289,17 +1293,67 @@ def main():
     popup.setProperty("visible", False)
     r.app.processEvents()
 
+    # Tasks with times: each covers its time exactly; overlapping ones side
+    # by side; outside the hours shown in bands of their own (or cut to them).
+    friday_ms = int(time.mktime((2026, 11, 20, 12, 0, 0, 0, 0, -1)) * 1000)
+    saved_tasks = prop(todo, "tasks")
+    def timed(id_, title):
+        return {"id": id_, "title": title, "deadline": friday_ms, "status": "logseq.property/status.todo",
+                "statusTitle": "Todo", "tags": []}
+    todo.setProperty("tasks", saved_tasks + [timed(901, "Change battery 08:30 - 11:30"),
+                                             timed(902, "Overlap 09:00 - 10:00"), timed(903, "Gym 19:00"),
+                                             timed(904, "Early 05:00 - 07:30")])
     config_span.setProperty("calendarWeekDays", "12345")
-    config_span.setProperty("calendarDayStart", 9)
-    config_span.setProperty("calendarDayEnd", 12)
+    config_span.setProperty("calendarDayStart", 7)
+    config_span.setProperty("calendarDayEnd", 15)
     r.app.processEvents()
     headers = week_headers()
-    rows = prop(todo, "weekRows")
     check("only the days ticked are shown (Monday to Friday)",
           [d.date().dayOfWeek() for d in prop(todo, "weekDaysShown")] == [1, 2, 3, 4, 5] and len(headers) == 5,
           [h.property("text") for h in headers])
-    check("and only the hours picked", [x["hour"] for x in rows if x["kind"] == "hour"] == [9, 10, 11],
-          [(x["kind"], x["hour"]) for x in rows])
+    check("only the hours picked, the last one included (07:00 to 15:00)",
+          hour_labels() == ["%02d:00" % h for h in range(7, 16)], hour_labels())
+    grid = [o for o in visual_items(todo) if o.objectName() == "hourGrid" and o.isVisible()][0]
+    hour_h = prop(week_view, "hourHeight")
+    def card_box(id_):
+        c = [o for o in visual_items(todo) if o.objectName() == "taskCard" and o.isVisible()
+             and prop(o, "task")["id"] == id_]
+        if not c:
+            return None
+        top = c[0].mapToItem(grid, QPointF(0, 0))
+        return (top.x(), top.y(), c[0].width(), c[0].height())
+    battery, overlap, early = card_box(901), card_box(902), card_box(904)
+    check("08:30 - 11:30 covers exactly half past eight to half past eleven",
+          battery and abs(battery[1] - (1.5 * hour_h + 1)) < 1 and abs(battery[3] - (3 * hour_h - 2)) < 1,
+          (battery, hour_h))
+    check("an overlapping task sits beside it, each half as wide",
+          overlap and abs(overlap[1] - (2 * hour_h + 1)) < 1 and overlap[0] > battery[0]
+          and abs(overlap[2] - battery[2]) < 2 and battery[2] < prop(week_view, "columnWidth") / 2,
+          (battery, overlap))
+    check("a task that starts before the hours shown is cut to them",
+          early and abs(early[1] - 1) < 1 and abs(early[3] - (0.5 * hour_h - 2)) < 1, early)
+    later = [o for o in visual_items(todo) if o.objectName() == "bandLabel" and o.isVisible()
+             and o.property("text") == "Later"]
+    check("a task after the hours shown is in the Later band", later and card_box(903) is not None
+          and card_box(903)[1] > grid.height(), card_box(903))
+    r.shot("todo-calendar-week-times")
+    # The views can be switched from the widget; the setting follows.
+    click([o for o in visual_items(todo) if o.objectName() == "span-day"][0])
+    check("the day button shows one day, and the setting follows",
+          prop(todo, "calendarSpan") == "day" and config_span.property("calendarSpan") == "day"
+          and not week_headers(), config_span.property("calendarSpan"))
+    battery = card_box(901)
+    check("in the day view the task takes the whole width, at the same time",
+          battery and battery[2] > prop(week_view, "columnWidth") * 0.45 and abs(battery[1] - (1.5 * hour_h + 1)) < 1
+          and prop(week_view, "columnWidth") > 300, (battery, prop(week_view, "columnWidth")))
+    r.shot("todo-calendar-day-times")
+    click([o for o in visual_items(todo) if o.objectName() == "span-month"][0])
+    check("the month button shows the month", calendar_grid.isVisible() and not week_view.isVisible()
+          and config_span.property("calendarSpan") == "month")
+    click([o for o in visual_items(todo) if o.objectName() == "span-week"][0])
+    check("and the week button the week", week_view.isVisible() and config_span.property("calendarSpan") == "week")
+    todo.setProperty("tasks", saved_tasks)
+    r.app.processEvents()
     config_span.setProperty("calendarFirstDay", 0)
     r.app.processEvents()
     check("weeks can start on Sunday", prop(todo, "weekDaysShown")[0].date() == QDate(2026, 11, 16)
@@ -1313,12 +1367,11 @@ def main():
     r.app.processEvents()
     r.invoke(todo, "selectDay", QDateTime(QDate(2026, 11, 20), QTime(0, 0)))
     r.app.processEvents()
-    entries = prop(todo, "listEntries")
-    check("the day view: all-day tasks, then the hours picked",
-          [(e["kind"], e.get("text")) for e in entries if e["kind"] != "task"]
-          == [("header", "All day"), ("hour", "09:00"), ("hour", "10:00"), ("hour", "11:00")]
-          and entries[1]["kind"] == "task" and not week_view.isVisible() and not calendar_grid.isVisible(),
-          [(e["kind"], e.get("text")) for e in entries])
+    check("the day view: the hours picked, with the day's all-day task in its band",
+          hour_labels() == ["%02d:00" % h for h in range(7, 16)] and week_view.isVisible()
+          and not calendar_grid.isVisible() and not week_headers()
+          and [prop(c, "task")["id"] for c in visual_items(todo) if c.objectName() == "taskCard" and c.isVisible()] == [7],
+          hour_labels())
     r.shot("todo-calendar-day")
     r.invoke(todo, "step", -1)
     r.app.processEvents()
@@ -1393,20 +1446,23 @@ def main():
                 return [norm(y) for y in x]
             return x
         return norm(out)
-    out = logic_value('Logic.calendarEntries(tasks, "calendar", "day", new Date(2026, 10, 20), {start: 8, end: 18},'
-                      ' {allDay: "All day", before: function (t) { return "Before " + t; },'
-                      ' after: function (t) { return "From " + t; }})'
-                      '.map(function (e) { return e.kind === "task" ? e.task.id : e.text; })')
-    expected = (["All day", 3, "Before 08:00", 1] + ["%02d:00" % h for h in range(8, 14)] + ["14:00", 2]
-                + ["%02d:00" % h for h in range(15, 18)] + ["From 18:00", 4])
-    check("the day view puts timed tasks in their hour, and earlier or later ones in rows of their own",
-          out == expected, out)
-    out = logic_value('Logic.weekColumns(tasks, [new Date(2026, 10, 20), new Date(2026, 10, 21)], {start: 9, end: 12})'
-                      '.map(function (row) { return [row.kind, row.hour, row.cells.map(function (c) {'
-                      ' return c.map(function (t) { return t.id; }); })]; })')
-    check("the week view: a cell per day in each row; before and after rows only when needed",
-          out == [["allDay", -1, [[3], []]], ["before", 9, [[1], []]], ["hour", 9, [[], []]],
-                  ["hour", 10, [[], [5]]], ["hour", 11, [[], []]], ["after", 12, [[2, 4], []]]], out)
+    out = logic_value('(function (t) { return [t.allDay, t.earlier, t.later].map(function (l) {'
+                      ' return l.map(function (x) { return x.id; }); }).concat([t.items.map(function (i) {'
+                      ' return [i.task.id, i.top, i.height, i.lane, i.lanes]; })]); })'
+                      '(Logic.dayTimeline(tasks.slice(0, 4), {start: 8, end: 18}))')
+    check("a day: all-day tasks, tasks wholly before or after the hours, and the rest by their time",
+          out == [[3], [1], [4], [[2, 6, 1, 0, 1]]], out)
+    out = logic_value('Logic.dayTimeline([{id: 1, title: "A 09:00 - 11:00"}, {id: 2, title: "B 09:30 - 10:00"},'
+                      ' {id: 3, title: "C 10:30 - 12:00"}, {id: 4, title: "D 13:00"},'
+                      ' {id: 5, title: "Night 22:00 - 01:00"}], {start: 9, end: 23}).items'
+                      '.map(function (i) { return [i.task.id, i.top, i.height, i.lane, i.lanes]; })')
+    check("overlapping tasks share lanes; a single time is half an hour; past midnight ends at midnight",
+          out == [[1, 0, 2, 0, 2], [2, 0.5, 0.5, 1, 2], [3, 1.5, 1.5, 1, 2], [4, 4, 0.5, 0, 1],
+                  [5, 13, 2, 0, 1]], out)
+    out = logic_value('[Logic.hourRange({start: 7, end: 15}), Logic.hourRange({start: 9, end: 3}),'
+                      ' Logic.hourRange({start: 8, end: 24})].map(function (r) { return [r.start, r.end, r.count]; })')
+    check("both hours are shown; an end before the start shows one hour",
+          out == [[7, 15, 9], [9, 9, 1], [8, 23, 16]], out)
     out = logic_value('[Logic.shownWeekDays(new Date(2026, 10, 20), 1, "135"),'
                       ' Logic.shownWeekDays(new Date(2026, 10, 20), 0, "")]'
                       '.map(function (days) { return days.map(function (x) { return x.getDate(); }); })')
@@ -1465,7 +1521,7 @@ def main():
         settings.setProperty("cfg_calendarDayStart", 9)
         settings.setProperty("cfg_calendarDayEnd", 17)
         r.app.processEvents()
-        check("the hours can't cross", start_box.property("to") == 16 and end_box.property("from") == 10
+        check("the hours can't cross", start_box.property("to") == 17 and end_box.property("from") == 9
               and start_box.property("displayText") == "09:00", (start_box.property("to"), end_box.property("from"),
                                                                 start_box.property("displayText")))
         settings.deleteLater()

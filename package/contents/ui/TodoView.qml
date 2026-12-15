@@ -91,13 +91,19 @@ ColumnLayout {
     readonly property var dayMarks: Logic.dayMarks(filteredTasks, new Date())
     readonly property int firstDayOfWeek: backend ? backend.firstDayOfWeek : dateLocale.firstDayOfWeek
     // Settings: the days in the week view (day numbers, 0 is Sunday) and the
-    // hours in the week and day views (the end hour not included).
+    // hours in the week and day views (both shown: 7 and 15 is 07:00 to the
+    // end of the 15:00 hour).
     property string weekDays: "0123456"
     property int dayStart: 8
     property int dayEnd: 18
     readonly property var hours: ({ start: dayStart, end: dayEnd })
     readonly property var weekDaysShown: Logic.shownWeekDays(selectedDay, firstDayOfWeek, weekDays)
-    readonly property var weekRows: Logic.weekColumns(filteredTasks, weekDaysShown, hours)
+    readonly property var hourRange: Logic.hourRange(hours)
+    // The days in the day or week view, and their tasks on the hours shown.
+    readonly property var timelineDays: calendarSpan === "day" ? [selectedDay] : weekDaysShown
+    readonly property var timeline: Logic.timelines(filteredTasks, timelineDays, hours)
+    // The views' own switch; the setting follows it.
+    signal spanRequested(string span)
 
     function selectDay(date) {
         selectedDay = Logic.startOfDay(date);
@@ -133,24 +139,15 @@ ColumnLayout {
         return dateLocale.standaloneMonthName(shownMonth, Locale.LongFormat) + " " + shownYear;
     }
 
-    readonly property var listEntries: Logic.calendarEntries(
-        filteredTasks, calendarMode ? "calendar" : "list", calendarSpan, selectedDay, hours, {
-            allDay: i18n("All day"),
-            before: function (time) { return i18nc("tasks earlier than the hours shown", "Before %1", time); },
-            after: function (time) { return i18nc("tasks at or after the end of the hours shown", "From %1", time); }
-        })
+    readonly property var listTasks: Logic.listedTasks(filteredTasks, calendarMode ? "calendar" : "list",
+                                                       calendarSpan, selectedDay)
 
     readonly property var visibleTasks: {
+        if (!calendarMode || calendarSpan === "month")
+            return listTasks;
         var out = [];
-        if (calendarMode && calendarSpan === "week") {
-            for (var d = 0; d < weekDaysShown.length; ++d)
-                out = out.concat(Logic.tasksOnDay(filteredTasks, weekDaysShown[d]));
-            return out;
-        }
-        for (var i = 0; i < listEntries.length; ++i) {
-            if (listEntries[i].kind === "task")
-                out.push(listEntries[i].task);
-        }
+        for (var d = 0; d < timelineDays.length; ++d)
+            out = out.concat(Logic.tasksOnDay(filteredTasks, timelineDays[d]));
         return out;
     }
 
@@ -414,6 +411,29 @@ ColumnLayout {
                 QQC2.ToolTip.text: text
                 QQC2.ToolTip.visible: hovered
             }
+            // Day, week or month.
+            Repeater {
+                model: [
+                    { value: "day", icon: "view-calendar-day", text: i18n("One day, hour by hour") },
+                    { value: "week", icon: "view-calendar-week", text: i18n("One week, hour by hour") },
+                    { value: "month", icon: "view-calendar-month", text: i18n("One month") }
+                ]
+                delegate: PlasmaComponents3.ToolButton {
+                    required property var modelData
+                    objectName: "span-" + modelData.value
+                    icon.name: modelData.icon
+                    display: QQC2.AbstractButton.IconOnly
+                    text: modelData.text
+                    checkable: true
+                    checked: todo.calendarSpan === modelData.value
+                    onClicked: {
+                        checked = Qt.binding(() => todo.calendarSpan === modelData.value);
+                        todo.spanRequested(modelData.value);
+                    }
+                    QQC2.ToolTip.text: text
+                    QQC2.ToolTip.visible: hovered
+                }
+            }
             PlasmaComponents3.ToolButton {
                 text: i18n("Today")
                 onClicked: todo.selectDay(new Date())
@@ -455,7 +475,7 @@ ColumnLayout {
 
         PlasmaComponents3.ScrollView {
             anchors.fill: parent
-            visible: !(todo.calendarMode && todo.calendarSpan === "week")
+            visible: !todo.calendarMode || todo.calendarSpan === "month"
 
             ListView {
                 id: list
@@ -488,92 +508,54 @@ ColumnLayout {
 
                 clip: true
                 boundsBehavior: Flickable.StopAtBounds
-                model: todo.listEntries
-                // Tasks, and in the calendar's day view the hours between them.
-                delegate: Loader {
-                    id: entry
-                    required property var modelData
-                    required property int index
-                    width: ListView.view ? ListView.view.width : 0
-                    sourceComponent: modelData.kind === "task" ? taskEntry
-                                     : modelData.kind === "header" ? headerEntry
-                                     : modelData.kind === "hour" ? hourEntry : emptyEntry
-
-                    Component {
-                        id: taskEntry
-                        TaskDelegate {
-                            modelData: entry.modelData.task
-                            index: entry.index
-                            listView: list
-                        }
-                    }
-                    Component {
-                        id: headerEntry
-                        PlasmaComponents3.Label {
-                            objectName: "dayHeader"
-                            topPadding: Kirigami.Units.smallSpacing * 2
-                            bottomPadding: Kirigami.Units.smallSpacing
-                            font.bold: true
-                            color: Logic.sameDay(entry.modelData.day, new Date())
-                                   ? Kirigami.Theme.highlightColor : Kirigami.Theme.textColor
-                            text: entry.modelData.text
-                        }
-                    }
-                    Component {
-                        id: hourEntry
-                        RowLayout {
-                            objectName: "hourRow"
-                            spacing: Kirigami.Units.smallSpacing
-                            PlasmaComponents3.Label {
-                                font: Kirigami.Theme.smallFont
-                                opacity: 0.7
-                                text: entry.modelData.text
-                            }
-                            Rectangle {
-                                Layout.fillWidth: true
-                                height: 1
-                                color: Kirigami.Theme.disabledTextColor
-                                opacity: 0.4
-                            }
-                        }
-                    }
-                    Component {
-                        id: emptyEntry
-                        PlasmaComponents3.Label {
-                            leftPadding: Kirigami.Units.gridUnit
-                            font: Kirigami.Theme.smallFont
-                            opacity: 0.6
-                            text: entry.modelData.text
-                        }
-                    }
-                }
+                model: todo.listTasks
+                delegate: TaskDelegate {}
             }
         }
 
-        // Calendar week: a column per day, hour by hour. Tasks are cards in
-        // their priority's colour; clicking one opens the whole task.
+        // Calendar day and week: a column per day, hour by hour. A task is a
+        // card in its priority's colour covering its time ("08:30 - 11:30"
+        // from half past eight to half past eleven; a single time half an
+        // hour), side by side where tasks overlap. All-day tasks, and tasks
+        // before or after the hours shown, get bands of their own. Clicking
+        // a card opens the whole task.
         ColumnLayout {
             id: weekView
             objectName: "weekView"
             anchors.fill: parent
-            visible: todo.calendarMode && todo.calendarSpan === "week"
+            visible: todo.calendarMode && todo.calendarSpan !== "month"
             spacing: 0
 
             readonly property real hourWidth: Kirigami.Units.gridUnit * 2.5
+            readonly property real hourHeight: Kirigami.Units.gridUnit * 2.5
             readonly property real columnWidth: Math.max(Kirigami.Units.gridUnit * 1.5,
-                (weekScroll.availableWidth - hourWidth) / Math.max(1, todo.weekDaysShown.length))
+                (weekScroll.availableWidth - hourWidth) / Math.max(1, todo.timelineDays.length))
             readonly property color lineColor: Qt.rgba(Kirigami.Theme.textColor.r, Kirigami.Theme.textColor.g,
                                                        Kirigami.Theme.textColor.b, 0.15)
+            // All-day, earlier and later bands only when a day has such tasks.
+            readonly property var sections: {
+                var out = [];
+                if (todo.timeline.allDay)
+                    out.push("allDay");
+                if (todo.timeline.earlier)
+                    out.push("earlier");
+                out.push("hours");
+                if (todo.timeline.later)
+                    out.push("later");
+                return out;
+            }
 
+            // The days' names (the day view has its date in the title).
             Row {
                 Layout.fillWidth: true
+                visible: todo.calendarSpan === "week"
 
                 Item {
                     width: weekView.hourWidth
                     height: 1
                 }
                 Repeater {
-                    model: todo.weekDaysShown
+                    model: todo.timelineDays
                     delegate: PlasmaComponents3.ToolButton {
                         objectName: "weekDayHeader"
                         required property var modelData
@@ -599,12 +581,12 @@ ColumnLayout {
 
                 Item {
                     width: weekScroll.availableWidth
-                    implicitHeight: weekRows.implicitHeight
+                    implicitHeight: sectionColumn.implicitHeight
                     height: implicitHeight
 
                     // Today's column, and the lines between days.
                     Repeater {
-                        model: todo.weekDaysShown
+                        model: todo.timelineDays
                         delegate: Item {
                             required property var modelData
                             required property int index
@@ -613,7 +595,7 @@ ColumnLayout {
                             height: parent.height
                             Rectangle {
                                 anchors.fill: parent
-                                visible: Logic.sameDay(parent.modelData, new Date())
+                                visible: todo.calendarSpan === "week" && Logic.sameDay(parent.modelData, new Date())
                                 color: Kirigami.Theme.highlightColor
                                 opacity: 0.08
                             }
@@ -626,59 +608,122 @@ ColumnLayout {
                     }
 
                     Column {
-                        id: weekRows
+                        id: sectionColumn
                         width: parent.width
 
                         Repeater {
-                            model: todo.weekRows
-                            delegate: Item {
-                                id: weekRow
-                                objectName: "weekRow"
-                                required property var modelData
-                                width: weekRows.width
-                                height: Math.max(Kirigami.Units.gridUnit * 1.5,
-                                                 cells.implicitHeight + Kirigami.Units.smallSpacing)
+                            model: weekView.sections
+                            delegate: Loader {
+                                id: section
+                                required property string modelData
+                                width: sectionColumn.width
+                                sourceComponent: modelData === "hours" ? hourGrid : band
 
-                                Rectangle {
-                                    width: parent.width
-                                    height: 1
-                                    color: weekView.lineColor
+                                // The hours shown, with each day's timed tasks.
+                                Component {
+                                    id: hourGrid
+                                    Item {
+                                        objectName: "hourGrid"
+                                        height: todo.hourRange.count * weekView.hourHeight
+
+                                        Repeater {
+                                            model: todo.hourRange.count
+                                            delegate: Item {
+                                                required property int index
+                                                y: index * weekView.hourHeight
+                                                width: parent.width
+                                                height: weekView.hourHeight
+                                                Rectangle {
+                                                    width: parent.width
+                                                    height: 1
+                                                    color: weekView.lineColor
+                                                }
+                                                PlasmaComponents3.Label {
+                                                    objectName: "hourLabel"
+                                                    y: Kirigami.Units.smallSpacing / 2
+                                                    font.pointSize: Kirigami.Theme.smallFont.pointSize
+                                                    opacity: 0.7
+                                                    text: Logic.hourText(todo.hourRange.start + parent.index)
+                                                }
+                                            }
+                                        }
+                                        Repeater {
+                                            model: todo.timeline.days
+                                            delegate: Item {
+                                                required property var modelData
+                                                required property int index
+                                                x: weekView.hourWidth + index * weekView.columnWidth
+                                                width: weekView.columnWidth
+                                                height: parent.height
+
+                                                Repeater {
+                                                    model: parent.modelData.items
+                                                    delegate: TaskCard {
+                                                        required property var modelData
+                                                        readonly property real laneWidth: (weekView.columnWidth - 4) / modelData.lanes
+                                                        task: modelData.task
+                                                        maxLines: 1000
+                                                        x: 2 + modelData.lane * laneWidth
+                                                        width: laneWidth - (modelData.lanes > 1 ? 1 : 0)
+                                                        y: modelData.top * weekView.hourHeight + 1
+                                                        height: Math.max(Kirigami.Units.gridUnit * 0.9,
+                                                                         modelData.height * weekView.hourHeight - 2)
+                                                        onExpand: (task, card) => todo.expandTask(task, card)
+                                                    }
+                                                }
+                                            }
+                                        }
+                                    }
                                 }
-                                PlasmaComponents3.Label {
-                                    objectName: "weekRowLabel"
-                                    width: weekView.hourWidth - Kirigami.Units.smallSpacing
-                                    y: Kirigami.Units.smallSpacing / 2
-                                    font.pointSize: Kirigami.Theme.smallFont.pointSize
-                                    wrapMode: Text.Wrap
-                                    opacity: 0.7
-                                    text: weekRow.modelData.kind === "allDay" ? i18n("All day")
-                                          : weekRow.modelData.kind === "before"
-                                            ? i18nc("tasks earlier than the hours shown", "Before %1", Logic.hourText(weekRow.modelData.hour))
-                                          : weekRow.modelData.kind === "after"
-                                            ? i18nc("tasks at or after the end of the hours shown", "From %1", Logic.hourText(weekRow.modelData.hour))
-                                          : Logic.hourText(weekRow.modelData.hour)
-                                }
-                                Row {
-                                    id: cells
-                                    x: weekView.hourWidth
-                                    y: Kirigami.Units.smallSpacing / 2
-                                    Repeater {
-                                        model: weekRow.modelData.cells
-                                        delegate: Column {
-                                            required property var modelData
-                                            width: weekView.columnWidth
-                                            // Row skips empty items; this keeps empty days in place.
-                                            height: Math.max(1, implicitHeight)
-                                            leftPadding: 2
-                                            rightPadding: 2
-                                            spacing: 2
+
+                                // All-day tasks, or tasks before or after the hours shown.
+                                Component {
+                                    id: band
+                                    Item {
+                                        objectName: "timelineBand"
+                                        height: Math.max(Kirigami.Units.gridUnit * 1.5,
+                                                         bandCells.implicitHeight + Kirigami.Units.smallSpacing)
+
+                                        Rectangle {
+                                            width: parent.width
+                                            height: 1
+                                            color: weekView.lineColor
+                                        }
+                                        PlasmaComponents3.Label {
+                                            objectName: "bandLabel"
+                                            width: weekView.hourWidth - Kirigami.Units.smallSpacing
+                                            y: Kirigami.Units.smallSpacing / 2
+                                            font.pointSize: Kirigami.Theme.smallFont.pointSize
+                                            wrapMode: Text.Wrap
+                                            opacity: 0.7
+                                            text: section.modelData === "allDay" ? i18n("All day")
+                                                  : section.modelData === "earlier"
+                                                    ? i18nc("tasks before the hours shown", "Earlier")
+                                                    : i18nc("tasks after the hours shown", "Later")
+                                        }
+                                        Row {
+                                            id: bandCells
+                                            x: weekView.hourWidth
+                                            y: Kirigami.Units.smallSpacing / 2
                                             Repeater {
-                                                model: parent.modelData
-                                                delegate: TaskCard {
+                                                model: todo.timeline.days
+                                                delegate: Column {
                                                     required property var modelData
-                                                    task: modelData
-                                                    width: weekView.columnWidth - 4
-                                                    onExpand: (task, card) => todo.expandTask(task, card)
+                                                    width: weekView.columnWidth
+                                                    // Row skips empty items; this keeps empty days in place.
+                                                    height: Math.max(1, implicitHeight)
+                                                    leftPadding: 2
+                                                    rightPadding: 2
+                                                    spacing: 2
+                                                    Repeater {
+                                                        model: parent.modelData[section.modelData]
+                                                        delegate: TaskCard {
+                                                            required property var modelData
+                                                            task: modelData
+                                                            width: weekView.columnWidth - 4
+                                                            onExpand: (task, card) => todo.expandTask(task, card)
+                                                        }
+                                                    }
                                                 }
                                             }
                                         }

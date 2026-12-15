@@ -5,13 +5,17 @@ import org.kde.kirigami as Kirigami
 import "logic.js" as Logic
 
 // A task in the week view's narrow day columns: its title on a card in the
-// colour of its priority. Clicking it opens the full task (status,
+// colour of its priority (as tall as its time in the timeline, where it is
+// given a height). Clicking it opens the full task (status,
 // priority, due date, tags) in a popup.
 Rectangle {
     id: card
     objectName: "taskCard"
 
     required property var task
+    // Lines of title shown; the timeline sets a height instead, and the
+    // title is cut where the card ends.
+    property int maxLines: 3
     signal expand(var task, var card)
 
     readonly property bool closed: Logic.isClosed(task.status)
@@ -27,6 +31,7 @@ Rectangle {
     color: Qt.rgba(toneColor.r, toneColor.g, toneColor.b, area.containsMouse ? 0.35 : (tone === "" ? 0.12 : 0.22))
     border.width: 1
     border.color: Qt.rgba(toneColor.r, toneColor.g, toneColor.b, 0.6)
+    clip: true
     opacity: closed ? 0.5 : 1
 
     PlasmaComponents3.Label {
@@ -38,8 +43,8 @@ Rectangle {
         font.pointSize: Kirigami.Theme.smallFont.pointSize
         font.strikeout: Logic.isDone(card.task.status)
         wrapMode: Text.Wrap
-        maximumLineCount: 3
         elide: Text.ElideRight
+        maximumLineCount: card.maxLines
     }
 
     MouseArea {

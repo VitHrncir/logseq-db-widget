@@ -206,7 +206,7 @@ KCM.SimpleKCM {
                 id: dayStartBox
                 objectName: "dayStartBox"
                 from: 0
-                to: page.cfg_calendarDayEnd - 1
+                to: Math.min(23, page.cfg_calendarDayEnd)
                 value: page.cfg_calendarDayStart
                 textFromValue: (value, locale) => page.hourText(value)
                 valueFromText: (text, locale) => parseInt(text, 10)
@@ -219,8 +219,8 @@ KCM.SimpleKCM {
             QQC2.SpinBox {
                 id: dayEndBox
                 objectName: "dayEndBox"
-                from: page.cfg_calendarDayStart + 1
-                to: 24
+                from: page.cfg_calendarDayStart
+                to: 23
                 value: page.cfg_calendarDayEnd
                 textFromValue: (value, locale) => page.hourText(value)
                 valueFromText: (text, locale) => parseInt(text, 10)
@@ -233,7 +233,7 @@ KCM.SimpleKCM {
             Layout.maximumWidth: Kirigami.Units.gridUnit * 22
             wrapMode: Text.Wrap
             opacity: 0.8
-            text: i18n("A task's hour is the time in its title. Tasks earlier or later than these hours get a row of their own.")
+            text: i18n("Both hours are shown: 07:00 to 15:00 runs to the end of the 15:00 hour. A task's time is the time in its title (\"08:30 - 11:30\" covers those hours). Tasks earlier or later than these hours get a band of their own.")
         }
 
         Item {
