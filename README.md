@@ -53,11 +53,13 @@ For an end-to-end encrypted graph, background sync also needs the graph's encryp
 python3 tools/logseq-sync-sessions.py --set-e2ee-password
 ```
 
-It asks for the password without showing it, saves it in your keyring, and starts sync. Name the graph after the option if you have more than one.
+It asks for the password without showing it. Logseq checks it against your account's encryption key and saves it in your keyring. The script then reads it back the way background sync will, and starts sync only if that works. If it doesn't, the script says why: a wrong password, no sign-in, or a keyring that didn't keep the entry. Name the graph after the option if you have more than one.
 
 Logseq locks the saved password with the sign-in that was current when you saved it. After you sign in again, in Logseq Desktop or with `logseq login`, background sync can no longer unlock it, and the widget reports "Logseq can't unlock your saved encryption password". Run the command above again to fix it. Logseq Desktop isn't affected the same way, because it can ask you for the password.
 
-The CLI only accepts the password on its command line. While the command runs (a second or two), other user accounts on this computer could see it in the process list. On a computer only you use, this doesn't matter.
+The password goes straight to the graph's Logseq database process on this computer, never on a command line, so other user accounts can't see it in the process list.
+
+Before 0.24.0 this command used the CLI's `sync start --e2ee-password`. Since Logseq 2.0.4, that saves the password only for graphs uploaded from the same computer. A graph downloaded from sync, for example on a fresh install, lacks the local mark the CLI checks, so nothing was saved even though the command reported success. If background sync reports a missing encryption password, run the command again.
 
 With sign-in and password in place, the setting keeps sync running, and restarts it after a reboot whenever the widget starts. See "Security" below for what this trades off.
 

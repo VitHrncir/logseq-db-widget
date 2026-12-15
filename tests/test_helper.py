@@ -331,8 +331,9 @@ if cmd == ["server", "list"]:
     owner = os.environ.get("FAKE_SERVER", "none")
     servers = [] if owner == "none" else [
         {"repo": "logseq_db_" + g, "graph": g, "owner-source": owner, "status": "running",
-         "pid": 4242, "revision": os.environ.get("FAKE_SERVER_REV", "rev-1")}
-        for g in ("work", "personal")]
+         "pid": 4242, "revision": os.environ.get("FAKE_SERVER_REV", "rev-1"),
+         "base-url": os.environ.get("FAKE_WORKER_URL", "http://127.0.0.1:9")}
+        for g in (("solo",) if mode == "onegraph" else ("work", "personal"))]
     ok({"servers": servers})
 if cmd == ["server", "stop"]:
     if os.environ.get("FAKE_SERVER") == "electron":

@@ -197,27 +197,118 @@ class ToolsTest(unittest.TestCase):
         self.assertIn("none found", out.stdout)
         self.assertFalse(os.path.exists(self.cli_log + ".appimage"))
 
+    # ---- --set-e2ee-password ---------------------------------------------
+    # A stand-in for the graph's database process: it checks the password
+    # ("right" is the account's), keeps it like the keyring would, and gives
+    # it back when asked. mode "unreadable": saving "works" but nothing can be
+    # read back, as when the keyring refuses the entry.
+    def start_worker(self, mode="normal"):
+        import http.server
+        import threading
+        test = self
+        test.worker_calls = []
+        test.worker_saved = None
+
+        class Worker(http.server.BaseHTTPRequestHandler):
+            def log_message(self, *args):
+                pass
+
+            def do_POST(self):
+                body = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
+                args = json.loads(body["argsTransit"])
+                test.worker_calls.append((self.path, body["method"], args))
+                status, answer = 200, {"ok": True, "resultTransit": json.dumps(["~#'", None])}
+                if body["method"] == "thread-api/verify-and-save-e2ee-password":
+                    if args[1] != "~~right":
+                        status, answer = 500, {"ok": False, "error": {
+                            "code": "db-sync/invalid-e2ee-password", "message": "invalid-e2ee-password"}}
+                    elif mode != "unreadable":
+                        test.worker_saved = args[1]
+                elif body["method"] == "thread-api/get-e2ee-password":
+                    if test.worker_saved is None:
+                        status, answer = 500, {"ok": False, "error": {
+                            "code": "db-sync/missing-e2ee-password", "message": "missing-e2ee-password"}}
+                    else:
+                        answer["resultTransit"] = json.dumps(["^ ", "~:password", test.worker_saved])
+                data = json.dumps(answer).encode()
+                self.send_response(status)
+                self.send_header("Content-Type", "application/json")
+                self.send_header("Content-Length", str(len(data)))
+                self.end_headers()
+                self.wfile.write(data)
+
+        server = http.server.HTTPServer(("127.0.0.1", 0), Worker)
+        threading.Thread(target=server.serve_forever, daemon=True).start()
+        self.addCleanup(server.server_close)
+        self.addCleanup(server.shutdown)
+        return "http://127.0.0.1:%d" % server.server_port
+
+    def sign_in(self):
+        os.makedirs(os.path.join(self.home, "logseq"), exist_ok=True)
+        with open(os.path.join(self.home, "logseq", "auth.json"), "w") as f:
+            json.dump({"refresh-token": "rt-1", "id-token": "x"}, f)
+
+    def set_password(self, typed, graph=("work",), mode="normal", **extra):
+        url = self.start_worker(mode)
+        return self.run_tool(SESSIONS, "--set-e2ee-password", *graph, "--proc", fake_proc(),
+                             stdin=typed + "\n", FAKE_SERVER="cli", FAKE_WORKER_URL=url, **extra)
+
     def test_set_e2ee_password(self):
-        secret = "-starts-with-a-dash"
-        out = self.run_tool(SESSIONS, "--set-e2ee-password", "work", "--proc", fake_proc(),
-                            stdin=secret + "\n")
+        self.sign_in()
+        out = self.set_password("~right")
         self.assertEqual(out.returncode, 0, out.stdout + out.stderr)
-        with open(self.cli_log) as f:
-            parsed = [json.loads(l) for l in f if l.strip()]
-        start = [p for p in parsed if p["pos"] == ["sync", "start"]]
+        verify = [c for c in self.worker_calls if c[1] == "thread-api/verify-and-save-e2ee-password"]
+        self.assertEqual(verify, [("/v1/invoke", "thread-api/verify-and-save-e2ee-password",
+                                   ["rt-1", "~~right"])],
+                         "the database process gets the sign-in and the whole password, "
+                         "Transit-escaped")
+        self.assertIn(("/v1/invoke", "thread-api/get-e2ee-password", ["rt-1"]), self.worker_calls,
+                      "and is asked for it back, as background sync would")
+        calls = self.cli_calls()
+        start = [c for c in calls if c[-2:] == ["sync", "start"]]
         self.assertEqual(len(start), 1)
-        self.assertEqual(start[0]["opts"].get("e2ee-password"), secret,
-                         "the real CLI must see the whole password as the value")
-        self.assertEqual(start[0]["opts"].get("graph"), "work")
-        self.assertNotIn(secret, out.stdout)
-        self.assertIn("Saved for the current sign-in", out.stdout)
+        with open(self.cli_log) as f:
+            logged = f.read()
+        self.assertNotIn("right", logged, "the password is never on a command line")
+        self.assertLess(calls.index([c for c in calls if c[-2:] == ["sync", "status"]][0]),
+                        calls.index(start[0]), "sync starts only after the password is saved")
+        self.assertNotIn("right", out.stdout)
+        self.assertIn("checked that background sync can read it", out.stdout)
+
+    def test_set_e2ee_password_wrong_password(self):
+        self.sign_in()
+        out = self.set_password("wrong")
+        self.assertEqual(out.returncode, 1)
+        self.assertIn("not this account's encryption password", out.stdout)
+        self.assertFalse(any(c[-2:] == ["sync", "start"] for c in self.cli_calls()))
+
+    def test_set_e2ee_password_not_readable_back(self):
+        # The keyring refused the entry: secret-tool finds nothing.
+        self.sign_in()
+        path = os.path.join(self.bin, "secret-tool")
+        with open(path, "w") as f:
+            f.write("#!/bin/sh\necho \"secret-tool $*\" >> \"$TOOL_LOG\"\nexit 1\n")
+        os.chmod(path, 0o755)
+        out = self.set_password("~right", mode="unreadable")
+        self.assertEqual(out.returncode, 1, out.stdout)
+        self.assertIn("can't read it back", out.stdout)
+        self.assertIn("It isn't in your keyring", out.stdout)
+        self.assertIn("secret-tool lookup service Logseq E2EE account logseq-encrypted-password",
+                      self.tool_calls())
+        self.assertFalse(any(c[-2:] == ["sync", "start"] for c in self.cli_calls()))
+
+    def test_set_e2ee_password_needs_a_sign_in(self):
+        out = self.set_password("~right")
+        self.assertEqual(out.returncode, 1)
+        self.assertIn("Not signed in", out.stdout)
+        self.assertEqual(self.worker_calls, [])
 
     def test_set_e2ee_password_picks_the_only_graph(self):
-        out = self.run_tool(SESSIONS, "--set-e2ee-password", "--proc", fake_proc(),
-                            stdin="pw\n", FAKE_MODE="onegraph")
+        self.sign_in()
+        out = self.set_password("~right", graph=(), FAKE_MODE="onegraph")
         self.assertEqual(out.returncode, 0, out.stdout + out.stderr)
         self.assertIn("sync started for solo", out.stdout)
-        out = self.run_tool(SESSIONS, "--set-e2ee-password", "--proc", fake_proc(), stdin="pw\n")
+        out = self.set_password("~right", graph=())
         self.assertEqual(out.returncode, 1)
         self.assertIn("Name the graph", out.stdout)
 
