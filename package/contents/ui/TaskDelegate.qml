@@ -40,12 +40,11 @@ Item {
     }
 
     function priorityColor(key) {
-        if (key === "urgent" || key === "high")
-            return Kirigami.Theme.negativeTextColor;
-        if (key === "medium")
-            return Kirigami.Theme.neutralTextColor;
-        if (key === "low")
-            return Kirigami.Theme.disabledTextColor;
+        switch (Logic.priorityTone(key)) {
+        case "negative": return Kirigami.Theme.negativeTextColor;
+        case "neutral": return Kirigami.Theme.neutralTextColor;
+        case "disabled": return Kirigami.Theme.disabledTextColor;
+        }
         return Kirigami.Theme.textColor; // a priority you added
     }
 

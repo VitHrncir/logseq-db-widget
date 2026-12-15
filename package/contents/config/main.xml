@@ -40,6 +40,26 @@
       <label>What the TODO calendar view shows: day (by hour), week (by day) or month.</label>
       <default>month</default>
     </entry>
+    <entry name="calendarFirstDay" type="Int">
+      <label>The first day of the week in calendars: 0 Sunday to 6 Saturday, -1 the region's.</label>
+      <default>-1</default>
+    </entry>
+    <entry name="calendarWeekDays" type="String">
+      <label>The days shown in the week view, as day numbers (0 is Sunday).</label>
+      <default>0123456</default>
+    </entry>
+    <entry name="calendarDayStart" type="Int">
+      <label>The first hour shown in the day and week views.</label>
+      <default>8</default>
+      <min>0</min>
+      <max>23</max>
+    </entry>
+    <entry name="calendarDayEnd" type="Int">
+      <label>The hour the day and week views end at (not shown itself).</label>
+      <default>18</default>
+      <min>1</min>
+      <max>24</max>
+    </entry>
     <entry name="lastTodoView" type="String">
       <label>The TODO view last used (list or calendar), for todoView "last".</label>
       <default>list</default>

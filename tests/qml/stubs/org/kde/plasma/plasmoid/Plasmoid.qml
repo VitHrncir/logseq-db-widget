@@ -14,6 +14,10 @@ QtObject {
         property string todoView: "list"
         property string lastTodoView: "list"
         property string calendarSpan: "month"
+        property int calendarFirstDay: -1
+        property string calendarWeekDays: "0123456"
+        property int calendarDayStart: 8
+        property int calendarDayEnd: 18
         property int taskTagFilter: -1
         property string page1: "Projects"
         property string page2: "Reading"

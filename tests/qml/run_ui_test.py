@@ -133,6 +133,7 @@ Window {
     UI.Backend {
         id: logseqBackend; objectName: "backend"; cliPath: harnessCli
         graph: Plasmoid.configuration.graphName || fakeItem.detectedGraph   // as in main.qml
+        firstDaySetting: Plasmoid.configuration.calendarFirstDay
     }
     UI.FullRepresentation { objectName: "full"; anchors.fill: parent; backend: logseqBackend; plasmoidItem: fakeItem }
     QtObject { objectName: "plasmoidConfig"; property QtObject config: Plasmoid.configuration }
@@ -937,7 +938,7 @@ def main():
     os.environ.pop("FAKE_SERVER", None)
 
     # 27. Due and scheduled dates: the chosen format, or the system's date format.
-    from PySide6.QtCore import QDate, QLocale
+    from PySide6.QtCore import QLocale
     from PySide6.QtQml import QQmlComponent
     def visual_items(item):
         # List rows are visual children of the list, not QObject children,
@@ -1224,30 +1225,88 @@ def main():
           all(not o.isVisible() for o in big_placeholder), [o.isVisible() for o in big_placeholder])
     r.shot("todo-calendar-empty-day")
 
-    # One week, day by day.
+    # The TODO tab lights up on hover while it's open (clicking it switches views).
+    tab_hover = r.find("todoTabHover")
+    def hover(item):
+        centre = item.mapToScene(QPointF(item.width() / 2, item.height() / 2))
+        QTest.mouseMove(item.window(), QPoint(int(centre.x()), int(centre.y())))
+        r.app.processEvents()
+    hover(todo_tab)
+    check("hovering the open TODO tab highlights it in the accent colour, half transparent",
+          tab_hover.isVisible() and abs(tab_hover.property("color").alphaF() - 0.5) < 0.01,
+          (tab_hover.isVisible(), tab_hover.property("color")))
+    r.shot("todo-tab-hover")
+    tabs.setProperty("currentIndex", 0)
+    r.app.processEvents()
+    hover(todo_tab)
+    check("but not while another tab is open", not tab_hover.isVisible())
+    tabs.setProperty("currentIndex", 1)
+    r.app.processEvents()
+    QTest.mouseMove(todo_tab.window(), QPoint(5, int(todo_tab.window().height()) - 5))
+    r.app.processEvents()
+    check("and not when the mouse is elsewhere", not tab_hover.isVisible())
+
+    # One week: a column per day, hour by hour.
     config_span = r.find("plasmoidConfig").property("config")
     config_span.setProperty("calendarSpan", "week")
+    config_span.setProperty("calendarFirstDay", 1)
     r.app.processEvents()
     r.invoke(todo, "selectDay", QDateTime(QDate(2026, 11, 20), QTime(0, 0)))
     r.app.processEvents()
-    entries = prop(todo, "listEntries")
-    headers = [e for e in entries if e["kind"] == "header"]
-    check("the week view lists seven days", len(headers) == 7 and prop(calendar_grid, "weeks") == 1,
-          [e["text"] for e in headers])
-    following = [entries[entries.index(h) + 1]["kind"] for h in headers]
-    days_with_tasks = sum(1 for k in following if k == "task")
-    check("each day lists its tasks or says it has none, and the 20th has its task",
-          all(k in ("task", "empty") for k in following) and days_with_tasks >= 1
-          and 7 in [t["id"] for t in prop(todo, "visibleTasks")],
-          [(e["kind"], e.get("text")) for e in entries])
-    check("days in the week are drawn as headings",
-          len([o for o in visual_items(todo) if o.objectName() == "dayHeader" and o.isVisible()]) >= 1)
+    week_view = [o for o in visual_items(todo) if o.objectName() == "weekView"][0]
+    def week_headers():
+        return sorted([o for o in visual_items(todo) if o.objectName() == "weekDayHeader" and o.isVisible()],
+                      key=lambda o: o.mapToScene(QPointF(0, 0)).x())
+    headers = week_headers()
+    check("the week view has a column per day, from the first day picked (Monday)",
+          week_view.isVisible() and not calendar_grid.isVisible() and len(headers) == 7
+          and prop(todo, "weekDaysShown")[0].date() == QDate(2026, 11, 16),
+          [h.property("text") for h in headers])
+    rows = prop(todo, "weekRows")
+    check("the rows: all-day tasks, then the hours 08:00 to 17:00",
+          [x["kind"] for x in rows] == ["allDay"] + ["hour"] * 10 and rows[1]["hour"] == 8 and rows[-1]["hour"] == 17,
+          [(x["kind"], x["hour"]) for x in rows])
+    cards = [o for o in visual_items(todo) if o.objectName() == "taskCard" and o.isVisible()]
+    card = [c for c in cards if prop(c, "task")["id"] == 7]
+    friday = headers[4]
+    check("a task is a card in its day's column",
+          card and abs(card[0].mapToScene(QPointF(0, 0)).x() - friday.mapToScene(QPointF(0, 0)).x()) <= 3,
+          (len(cards), card and card[0].mapToScene(QPointF(0, 0)).x(), friday.mapToScene(QPointF(0, 0)).x()))
     r.shot("todo-calendar-week")
-    before = prop(todo, "selectedDay")
+    click(card[0])
+    popup = r.find("taskExpandPopup")
+    check("clicking a card opens the whole task", popup.property("opened") and prop(popup, "task")["id"] == 7,
+          popup.property("opened"))
+    r.shot("todo-calendar-week-expanded")
+    expanded = r.find("expandedTask")
+    tick = [o for o in visual_items(expanded) if type(o).__name__ != "QQuickText"
+            and o.metaObject().className().startswith("CheckBox")]
+    r.fresh_log()
+    click(tick[0])
+    r.wait_idle()
+    check("the opened task works as in the list (ticking it off)",
+          any(c[:4] == ["upsert", "block", "--id", "7"] and "status.done" in c[-1] for c in r.calls()), r.calls())
+    popup.setProperty("visible", False)
+    r.app.processEvents()
+
+    config_span.setProperty("calendarWeekDays", "12345")
+    config_span.setProperty("calendarDayStart", 9)
+    config_span.setProperty("calendarDayEnd", 12)
+    r.app.processEvents()
+    headers = week_headers()
+    rows = prop(todo, "weekRows")
+    check("only the days ticked are shown (Monday to Friday)",
+          [d.date().dayOfWeek() for d in prop(todo, "weekDaysShown")] == [1, 2, 3, 4, 5] and len(headers) == 5,
+          [h.property("text") for h in headers])
+    check("and only the hours picked", [x["hour"] for x in rows if x["kind"] == "hour"] == [9, 10, 11],
+          [(x["kind"], x["hour"]) for x in rows])
+    config_span.setProperty("calendarFirstDay", 0)
+    r.app.processEvents()
+    check("weeks can start on Sunday", prop(todo, "weekDaysShown")[0].date() == QDate(2026, 11, 16)
+          and prop(calendar_grid, "firstDayOfWeek") == 0, prop(todo, "weekDaysShown"))
     r.invoke(todo, "step", 1)
     r.app.processEvents()
-    check("next goes a week on", prop(todo, "selectedDay").toString() != before.toString()
-          and prop(todo, "selectedDay").date() == QDate(2026, 11, 27), prop(todo, "selectedDay"))
+    check("next goes a week on", prop(todo, "selectedDay").date() == QDate(2026, 11, 27), prop(todo, "selectedDay"))
 
     # One day, hour by hour.
     config_span.setProperty("calendarSpan", "day")
@@ -1255,17 +1314,20 @@ def main():
     r.invoke(todo, "selectDay", QDateTime(QDate(2026, 11, 20), QTime(0, 0)))
     r.app.processEvents()
     entries = prop(todo, "listEntries")
-    hours = [e["text"] for e in entries if e["kind"] == "hour"]
-    check("the day view has the working hours and an all-day part",
-          hours[0] == "08:00" and hours[-1] == "18:00" and entries[0]["kind"] == "header"
-          and entries[1]["kind"] == "task" and not calendar_grid.isVisible(), [e["kind"] for e in entries])
+    check("the day view: all-day tasks, then the hours picked",
+          [(e["kind"], e.get("text")) for e in entries if e["kind"] != "task"]
+          == [("header", "All day"), ("hour", "09:00"), ("hour", "10:00"), ("hour", "11:00")]
+          and entries[1]["kind"] == "task" and not week_view.isVisible() and not calendar_grid.isVisible(),
+          [(e["kind"], e.get("text")) for e in entries])
     r.shot("todo-calendar-day")
     r.invoke(todo, "step", -1)
     r.app.processEvents()
     check("previous goes a day back", prop(todo, "selectedDay").date() == QDate(2026, 11, 19))
-    config_span.setProperty("calendarSpan", "month")
+    for key, value in (("calendarSpan", "month"), ("calendarFirstDay", -1), ("calendarWeekDays", "0123456"),
+                       ("calendarDayStart", 8), ("calendarDayEnd", 18)):
+        config_span.setProperty(key, value)
     r.app.processEvents()
-    check("back to the month", calendar_grid.isVisible() and prop(calendar_grid, "weeks") == 6)
+    check("back to the month", calendar_grid.isVisible() and not week_view.isVisible())
     click(todo_tab)
     check("clicking TODO again goes back to the list", not prop(todo, "calendarMode")
           and len(prop(todo, "visibleTasks")) >= 1)
@@ -1309,24 +1371,106 @@ def main():
           [(o["value"], o["text"]) for o in opts] == [
               ("system", "Like the system"), ("iso", "2026-11-18"), ("dmy-dots", "18.11.2026"),
               ("dmy-slashes", "18/11/2026"), ("mdy", "11/18/2026"), ("custom", "Custom pattern")], opts)
-    # Hours in the day view come from the time in a task's title.
+    # Hours in the day and week views come from the time in a task's title.
+    def logic_value(expression):
+        comp = QQmlComponent(r.engine)
+        comp.setData(('import QtQuick\nimport "logic.js" as Logic\nQtObject { property var out: {'
+                      ' var d = new Date(2026, 10, 20).getTime();'
+                      ' var tasks = [{id: 1, title: "Standup 07:30", deadline: d},'
+                      ' {id: 2, title: "Call 14:00 - 15:00", deadline: d}, {id: 3, title: "Whole day", deadline: d},'
+                      ' {id: 4, title: "Late 21:15", deadline: d}, {id: 5, title: "Next day 10:00", deadline: d + 86400000}];'
+                      ' return ' + expression + '; } }').encode(),
+                     QUrl.fromLocalFile(os.path.join(ROOT, "package/contents/ui/y.qml")))
+        obj = comp.create()
+        if obj is None:
+            return comp.errorString()
+        out = obj.property("out")
+        out = out.toVariant() if hasattr(out, "toVariant") else out
+        def norm(x):
+            if isinstance(x, float) and x == int(x):
+                return int(x)
+            if isinstance(x, list):
+                return [norm(y) for y in x]
+            return x
+        return norm(out)
+    out = logic_value('Logic.calendarEntries(tasks, "calendar", "day", new Date(2026, 10, 20), {start: 8, end: 18},'
+                      ' {allDay: "All day", before: function (t) { return "Before " + t; },'
+                      ' after: function (t) { return "From " + t; }})'
+                      '.map(function (e) { return e.kind === "task" ? e.task.id : e.text; })')
+    expected = (["All day", 3, "Before 08:00", 1] + ["%02d:00" % h for h in range(8, 14)] + ["14:00", 2]
+                + ["%02d:00" % h for h in range(15, 18)] + ["From 18:00", 4])
+    check("the day view puts timed tasks in their hour, and earlier or later ones in rows of their own",
+          out == expected, out)
+    out = logic_value('Logic.weekColumns(tasks, [new Date(2026, 10, 20), new Date(2026, 10, 21)], {start: 9, end: 12})'
+                      '.map(function (row) { return [row.kind, row.hour, row.cells.map(function (c) {'
+                      ' return c.map(function (t) { return t.id; }); })]; })')
+    check("the week view: a cell per day in each row; before and after rows only when needed",
+          out == [["allDay", -1, [[3], []]], ["before", 9, [[1], []]], ["hour", 9, [[], []]],
+                  ["hour", 10, [[], [5]]], ["hour", 11, [[], []]], ["after", 12, [[2, 4], []]]], out)
+    out = logic_value('[Logic.shownWeekDays(new Date(2026, 10, 20), 1, "135"),'
+                      ' Logic.shownWeekDays(new Date(2026, 10, 20), 0, "")]'
+                      '.map(function (days) { return days.map(function (x) { return x.getDate(); }); })')
+    check("the week's days: only those ticked, from the first day; none ticked shows all",
+          out == [[16, 18, 20], [15, 16, 17, 18, 19, 20, 21]], out)
+    # The Calendar settings page (Plasma's form layout swapped for a plain
+    # column, since only Plasma has it).
+    with open(os.path.join(ROOT, "package/contents/ui/configCalendar.qml"), encoding="utf-8") as f:
+        source = f.read()
+    source = source.replace("import org.kde.kcmutils as KCM\n", "").replace("KCM.SimpleKCM {", "Item {")
+    source = source.replace("Kirigami.FormLayout {", "ColumnLayout {")
+    source = "\n".join(l for l in source.split("\n") if "Kirigami.FormData." not in l)
     comp = QQmlComponent(r.engine)
-    comp.setData(b'import QtQuick\nimport "logic.js" as Logic\nQtObject { property var out: {'
-                 b' var d = new Date(2026, 10, 20).getTime();'
-                 b' var tasks = [{id: 1, title: "Standup 07:30", deadline: d},'
-                 b' {id: 2, title: "Call 14:00 - 15:00", deadline: d}, {id: 3, title: "Whole day", deadline: d},'
-                 b' {id: 4, title: "Late 21:15", deadline: d}, {id: 5, title: "Another day", deadline: d + 86400000}];'
-                 b' return Logic.calendarEntries(tasks, "calendar", "day", new Date(2026, 10, 20), 1,'
-                 b' {allDay: "All day", nothing: "-", dayTitle: function (x) { return ""; }})'
-                 b' .map(function (e) { return e.kind === "task" ? e.task.id : e.text; }); } }',
-                 QUrl.fromLocalFile(os.path.join(ROOT, "package/contents/ui/y.qml")))
-    obj = comp.create()
-    out = obj.property("out")
-    out = out.toVariant() if hasattr(out, "toVariant") else out
-    expected = (["All day", 3, "07:00", 1] + ["%02d:00" % h for h in range(8, 14)] + ["14:00", 2]
-                + ["%02d:00" % h for h in range(15, 21)] + ["21:00", 4])
-    check("the day view puts timed tasks in their hour and stretches to fit them",
-          [int(x) if isinstance(x, float) else x for x in out] == expected, out)
+    comp.setData(source.encode(), QUrl.fromLocalFile(os.path.join(ROOT, "package/contents/ui/configCalendarTest.qml")))
+    settings = comp.create()
+    check("the Calendar settings page loads", settings is not None, comp.errorString())
+    with open(os.path.join(ROOT, "package/contents/ui/configGeneral.qml"), encoding="utf-8") as f:
+        general = f.read()
+    check("the calendar view settings moved there from General",
+          "cfg_todoView" not in general and "cfg_calendarSpan" not in general
+          and all(("cfg_" + k) in source for k in ("todoView", "calendarSpan", "calendarFirstDay", "calendarWeekDays",
+                                                   "calendarDayStart", "calendarDayEnd", "calendarSync")))
+    if settings is not None:
+        # Let its own helper calls (the region, the graphs) finish first.
+        deadline = time.time() + 15
+        while time.time() < deadline and any(c.property("busy") for c in settings.children()
+                                             if c.property("busy") is not None):
+            r.app.processEvents()
+            time.sleep(0.05)
+        r.app.processEvents()
+        settings.setProperty("regionLocale", "cs_CZ")
+        settings.setProperty("cfg_calendarFirstDay", -1)
+        r.app.processEvents()
+        first_box = settings.findChild(QObject, "firstDayBox")
+        first_model = first_box.property("model")
+        first_model = first_model.toVariant() if hasattr(first_model, "toVariant") else first_model
+        check("\"Weeks start on\" offers the region's day first, then the seven days",
+              len(first_model) == 8 and first_model[0]["value"] == -1 and "pond" in first_model[0]["text"]
+              and int(first_model[1]["value"]) == 1, first_model)
+        boxes = [o for o in settings.findChild(QObject, "weekDayBoxes").childItems()
+                 if o.property("checkState") is not None]
+        check("a tick box per day, in order from the first day", len(boxes) == 7
+              and boxes[0].property("text") == QLocale("cs_CZ").dayName(1, QLocale.FormatType.ShortFormat),
+              [b.property("text") for b in boxes])
+        settings.setProperty("cfg_calendarWeekDays", "1")
+        r.app.processEvents()
+        check("the last day ticked can't be unticked", not boxes[0].property("enabled"))
+        settings.setProperty("cfg_calendarWeekDays", "0123456")
+        r.app.processEvents()
+        r.invoke(settings, "setDayShown", 6, False)
+        r.invoke(settings, "setDayShown", 0, False)
+        check("unticking days leaves the others", settings.property("cfg_calendarWeekDays") == "12345",
+              settings.property("cfg_calendarWeekDays"))
+        start_box = settings.findChild(QObject, "dayStartBox")
+        end_box = settings.findChild(QObject, "dayEndBox")
+        settings.setProperty("cfg_calendarDayStart", 9)
+        settings.setProperty("cfg_calendarDayEnd", 17)
+        r.app.processEvents()
+        check("the hours can't cross", start_box.property("to") == 16 and end_box.property("from") == 10
+              and start_box.property("displayText") == "09:00", (start_box.property("to"), end_box.property("from"),
+                                                                start_box.property("displayText")))
+        settings.deleteLater()
+    out = logic_value('["urgent", "high", "medium", "low", "backlog", ""].map(Logic.priorityTone)')
+    check("cards take their priority's colour", out == ["negative", "negative", "neutral", "disabled", "text", ""], out)
     r.backend.setProperty("dateFormat", "system")
     r.backend.setProperty("customDateFormat", "")
     todo.setProperty("filterValue", "open")

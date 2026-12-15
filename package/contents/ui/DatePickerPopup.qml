@@ -6,7 +6,8 @@ import org.kde.kirigami as Kirigami
 import "logic.js" as Logic
 
 // Picks a day: for a new task, its due or scheduled date; for an existing
-// task, its due date. Weeks start on the day your region's date format uses.
+// task, its due date. Weeks start on the day set in the Calendar settings
+// (by default, the one your region's date format uses).
 QQC2.Popup {
     id: picker
     objectName: "datePicker"
@@ -155,6 +156,7 @@ QQC2.Popup {
             shownMonth: picker.shownMonth
             selectedDate: picker.selectedDate
             dateLocale: picker.dateLocale
+            firstDayOfWeek: picker.backend ? picker.backend.firstDayOfWeek : picker.dateLocale.firstDayOfWeek
             onDayClicked: date => picker.choose(date)
         }
 

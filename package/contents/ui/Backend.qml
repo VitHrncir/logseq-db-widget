@@ -263,6 +263,10 @@ Item {
 
     // The system's date locale (KDE's Region & Language "Time" format).
     readonly property var dateLocale: systemTimeLocale.length > 0 ? Qt.locale(systemTimeLocale) : Qt.locale()
+    // The first day of the week in calendars: 0 is Sunday, -1 the region's.
+    property int firstDaySetting: -1
+    readonly property int firstDayOfWeek: firstDaySetting >= 0 && firstDaySetting <= 6
+                                          ? firstDaySetting : dateLocale.firstDayOfWeek
 
     function formatDate(ms) {
         var date = new Date(ms);

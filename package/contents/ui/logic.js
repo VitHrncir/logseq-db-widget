@@ -300,12 +300,90 @@ function tasksOnDay(tasks, day) {
     return out;
 }
 
-// What the TODO list shows, as entries: { kind: "task", task },
-// { kind: "header", text, day } or { kind: "empty", text }.
-//   list: every task.  month: the selected day's tasks.
-//   week: each day of the week, with its tasks or "nothing".
-//   day:  all-day tasks, then the hours (at least 8:00 to 18:00) with theirs.
-function calendarEntries(tasks, mode, span, selectedDay, firstDayOfWeek, labels) {
+// The hours of the day and week views. hours: { start, end }, whole hours,
+// end not included (8 and 18: the rows 08:00 to 17:00). A task's hour is the
+// first time in its title; tasks before or after the hours shown get their
+// own "before" and "after" slots, which are left out when nothing is in them.
+// Returns { allDay: [task], slots: [{ kind: "before"|"hour"|"after", hour, tasks }] }.
+function hourSlots(dayTasks, hours) {
+    var start = Math.max(0, Math.min(23, hours.start));
+    var end = Math.max(start + 1, Math.min(24, hours.end));
+    var allDay = [], before = [], after = [], byHour = {};
+    for (var i = 0; i < dayTasks.length; ++i) {
+        var minutes = timeOrder(dayTasks[i].title);
+        if (minutes < 0) {
+            allDay.push(dayTasks[i]);
+            continue;
+        }
+        var hour = Math.floor(minutes / 60);
+        if (hour < start)
+            before.push(dayTasks[i]);
+        else if (hour >= end)
+            after.push(dayTasks[i]);
+        else
+            (byHour[hour] = byHour[hour] || []).push(dayTasks[i]);
+    }
+    var slots = [{ kind: "before", hour: start, tasks: before }];
+    for (var h = start; h < end; ++h)
+        slots.push({ kind: "hour", hour: h, tasks: byHour[h] || [] });
+    slots.push({ kind: "after", hour: end, tasks: after });
+    return { allDay: allDay, slots: slots };
+}
+
+function hourText(hour) {
+    return (hour < 10 ? "0" : "") + hour + ":00";
+}
+
+// The days shown in the week view: shownDays is a string of day numbers
+// (0 is Sunday, as in Date.getDay()), e.g. "12345" for Monday to Friday.
+// None ticked shows them all.
+function shownWeekDays(selectedDay, firstDayOfWeek, shownDays) {
+    var start = weekStart(selectedDay, firstDayOfWeek);
+    var all = [], out = [];
+    for (var d = 0; d < 7; ++d) {
+        var day = addDays(start, d);
+        all.push(day);
+        if (String(shownDays).indexOf(String(day.getDay())) !== -1)
+            out.push(day);
+    }
+    return out.length > 0 ? out : all;
+}
+
+// The week view: one column per day, each split into hours. Rows:
+// { kind: "allDay"|"before"|"hour"|"after", hour, cells: [[task] per day] };
+// the all-day, before and after rows only when a day has something in them.
+function weekColumns(tasks, days, hours) {
+    var perDay = [];
+    for (var d = 0; d < days.length; ++d)
+        perDay.push(hourSlots(tasksOnDay(tasks, days[d]), hours));
+    var rows = [];
+    var allDay = { kind: "allDay", hour: -1, cells: [] };
+    var any = false;
+    for (d = 0; d < days.length; ++d) {
+        allDay.cells.push(perDay[d].allDay);
+        any = any || perDay[d].allDay.length > 0;
+    }
+    if (any)
+        rows.push(allDay);
+    var slotCount = days.length > 0 ? perDay[0].slots.length : 0;
+    for (var s = 0; s < slotCount; ++s) {
+        var row = { kind: perDay[0].slots[s].kind, hour: perDay[0].slots[s].hour, cells: [] };
+        any = row.kind === "hour";
+        for (d = 0; d < days.length; ++d) {
+            row.cells.push(perDay[d].slots[s].tasks);
+            any = any || perDay[d].slots[s].tasks.length > 0;
+        }
+        if (any)
+            rows.push(row);
+    }
+    return rows;
+}
+
+// Entries for the TODO list: { kind: "task", task }, or in the calendar's
+// day view also { kind: "header", text, day } and { kind: "hour", text }.
+// The month view lists the selected day's tasks; the week view has its own
+// grid (weekColumns) and no list.
+function calendarEntries(tasks, mode, span, selectedDay, hours, labels) {
     var out = [];
     var i;
     if (mode !== "calendar") {
@@ -313,47 +391,43 @@ function calendarEntries(tasks, mode, span, selectedDay, firstDayOfWeek, labels)
             out.push({ kind: "task", task: tasks[i] });
         return out;
     }
-    if (span === "week") {
-        var start = weekStart(selectedDay, firstDayOfWeek);
-        for (var d = 0; d < 7; ++d) {
-            var day = addDays(start, d);
-            out.push({ kind: "header", text: labels.dayTitle(day), day: day });
-            var dayTasks = tasksOnDay(tasks, day);
-            if (dayTasks.length === 0)
-                out.push({ kind: "empty", text: labels.nothing });
-            for (i = 0; i < dayTasks.length; ++i)
-                out.push({ kind: "task", task: dayTasks[i] });
-        }
+    if (span === "week")
         return out;
-    }
     var onDay = tasksOnDay(tasks, selectedDay);
     if (span !== "day") {
         for (i = 0; i < onDay.length; ++i)
             out.push({ kind: "task", task: onDay[i] });
         return out;
     }
-    var allDay = [], byHour = {}, first = 8, last = 18;
-    for (i = 0; i < onDay.length; ++i) {
-        var minutes = timeOrder(onDay[i].title);
-        if (minutes < 0) {
-            allDay.push(onDay[i]);
-            continue;
-        }
-        var hour = Math.floor(minutes / 60);
-        (byHour[hour] = byHour[hour] || []).push(onDay[i]);
-        first = Math.min(first, hour);
-        last = Math.max(last, hour);
-    }
-    if (allDay.length > 0) {
+    var day = hourSlots(onDay, hours);
+    if (day.allDay.length > 0) {
         out.push({ kind: "header", text: labels.allDay, day: selectedDay });
-        for (i = 0; i < allDay.length; ++i)
-            out.push({ kind: "task", task: allDay[i] });
+        for (i = 0; i < day.allDay.length; ++i)
+            out.push({ kind: "task", task: day.allDay[i] });
     }
-    for (var h = first; h <= last; ++h) {
-        out.push({ kind: "hour", text: (h < 10 ? "0" : "") + h + ":00" });
-        var inHour = byHour[h] || [];
-        for (i = 0; i < inHour.length; ++i)
-            out.push({ kind: "task", task: inHour[i] });
+    for (var s = 0; s < day.slots.length; ++s) {
+        var slot = day.slots[s];
+        if (slot.kind !== "hour" && slot.tasks.length === 0)
+            continue;
+        out.push({ kind: "hour", text: slot.kind === "before" ? labels.before(hourText(slot.hour))
+                                      : slot.kind === "after" ? labels.after(hourText(slot.hour))
+                                      : hourText(slot.hour) });
+        for (i = 0; i < slot.tasks.length; ++i)
+            out.push({ kind: "task", task: slot.tasks[i] });
     }
     return out;
+}
+
+// How a priority is coloured: "negative", "neutral", "disabled", "text" (a
+// priority you added) or "" (none).
+function priorityTone(key) {
+    if (!key)
+        return "";
+    if (key === "urgent" || key === "high")
+        return "negative";
+    if (key === "medium")
+        return "neutral";
+    if (key === "low")
+        return "disabled";
+    return "text";
 }

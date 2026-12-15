@@ -307,6 +307,7 @@ Item {
                     id: todoTab
                     objectName: "todoTab"
                     property bool wasCurrent: false
+                    hoverEnabled: true
                     text: i18n("TODO")
                     icon.name: todoView.calendarMode ? "view-calendar-month" : "checkbox"
                     onPressed: wasCurrent = tabs.currentIndex === 1
@@ -318,6 +319,23 @@ Item {
                     QQC2.ToolTip.text: todoView.calendarMode ? i18n("Click again for the list")
                                                              : i18n("Click again for the calendar")
                     QQC2.ToolTip.visible: hovered && tabs.currentIndex === 1
+
+                    // While open, hovering shows that clicking does something.
+                    // Drawn over the tab's own background, under its text.
+                    Component.onCompleted: {
+                        if (contentItem)
+                            contentItem.z = 1;
+                    }
+                    Rectangle {
+                        id: todoTabHover
+                        objectName: "todoTabHover"
+                        anchors.fill: parent
+                        z: 0.5
+                        radius: Kirigami.Units.smallSpacing
+                        visible: todoTab.hovered && tabs.currentIndex === 1
+                        color: Qt.rgba(Kirigami.Theme.highlightColor.r, Kirigami.Theme.highlightColor.g,
+                                       Kirigami.Theme.highlightColor.b, 0.5)
+                    }
                 }
                 PlasmaComponents3.TabButton {
                     text: i18n("Pages")
@@ -406,6 +424,9 @@ Item {
                 targetPage: (Plasmoid.configuration.taskTargetPage || "").trim()
                 showClosedByDefault: Plasmoid.configuration.showCompletedTasks
                 calendarSpan: Plasmoid.configuration.calendarSpan || "month"
+                weekDays: Plasmoid.configuration.calendarWeekDays
+                dayStart: Plasmoid.configuration.calendarDayStart
+                dayEnd: Plasmoid.configuration.calendarDayEnd
                 Component.onCompleted: calendarMode = full.initialTodoCalendar()
                 showTimes: Plasmoid.configuration.calendarSync === true
                            && (Plasmoid.configuration.calendarGraphs || []).indexOf(full.graph) !== -1

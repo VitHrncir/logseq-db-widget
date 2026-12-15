@@ -36,6 +36,7 @@ PlasmoidItem {
         backgroundSync: Plasmoid.configuration.backgroundSync
         dateFormat: Plasmoid.configuration.dateFormat || "system"
         customDateFormat: Plasmoid.configuration.customDateFormat
+        firstDaySetting: Plasmoid.configuration.calendarFirstDay
     }
 
     SyncKeeper {

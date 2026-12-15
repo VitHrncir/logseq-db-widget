@@ -16,14 +16,10 @@ KCM.SimpleKCM {
     property alias cfg_showCompletedTasks: showClosed.checked
     property alias cfg_backgroundSync: backgroundSyncBox.checked
     property string cfg_dateFormat: "system"
-    property string cfg_todoView: "list"
-    property string cfg_calendarSpan: "month"
     property alias cfg_customDateFormat: customDateField.text
 
     // Plasma sets cfg_ values after the page is created, so follow them.
     onCfg_dateFormatChanged: dateFormatBox.currentIndex = Math.max(0, dateFormatBox.indexOfValue(cfg_dateFormat))
-    onCfg_todoViewChanged: todoViewBox.currentIndex = Math.max(0, todoViewBox.indexOfValue(cfg_todoView))
-    onCfg_calendarSpanChanged: calendarSpanBox.currentIndex = Math.max(0, calendarSpanBox.indexOfValue(cfg_calendarSpan))
 
     property var detectedGraphs: []
     property string detectStatus: ""
@@ -147,41 +143,6 @@ KCM.SimpleKCM {
             id: showClosed
             Kirigami.FormData.label: i18n("TODO list:")
             text: i18n("Show completed and canceled tasks by default")
-        }
-
-        QQC2.ComboBox {
-            id: todoViewBox
-            Kirigami.FormData.label: i18n("TODO opens as:")
-            textRole: "text"
-            valueRole: "value"
-            model: [
-                { text: i18n("List"), value: "list" },
-                { text: i18n("Calendar"), value: "calendar" },
-                { text: i18n("The view used last"), value: "last" }
-            ]
-            Component.onCompleted: currentIndex = Math.max(0, indexOfValue(page.cfg_todoView))
-            onActivated: page.cfg_todoView = currentValue
-        }
-
-        QQC2.Label {
-            Layout.maximumWidth: Kirigami.Units.gridUnit * 22
-            wrapMode: Text.Wrap
-            opacity: 0.8
-            text: i18n("Click the TODO tab again to switch between the list and the calendar.")
-        }
-
-        QQC2.ComboBox {
-            id: calendarSpanBox
-            Kirigami.FormData.label: i18n("Calendar shows:")
-            textRole: "text"
-            valueRole: "value"
-            model: [
-                { text: i18n("One day, hour by hour"), value: "day" },
-                { text: i18n("One week, day by day"), value: "week" },
-                { text: i18n("One month"), value: "month" }
-            ]
-            Component.onCompleted: currentIndex = Math.max(0, indexOfValue(page.cfg_calendarSpan))
-            onActivated: page.cfg_calendarSpan = currentValue
         }
 
         QQC2.ComboBox {
